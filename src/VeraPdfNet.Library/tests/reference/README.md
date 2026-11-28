@@ -14,3 +14,5 @@ records category, expected outcome and provenance for generated or static
 PDF/XMP/security/structure cases. It is not a claim of reference-corpus
 agreement: native-only fixtures currently cover the implemented supported
 slice, unknown outcomes and malformed boundaries.
+The native security rows now include R=2, R=3 RC4 and R=4 AESV2 known-password
+string-decryption fixtures.

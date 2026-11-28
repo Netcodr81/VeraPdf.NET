@@ -159,6 +159,10 @@ Phase 8 is complete for the explicitly declared release scope:
 - Native structure traversal covers role mapping, language, alternate text,
   actual text, table/list semantics and marked content for the bounded scope.
 - Full solution build and test suites pass locally.
+- The local Parser and Library NuGet preview packages build and contain their
+  native assemblies and declared license/documentation resources.
+- Native R=2, R=3 RC4 and R=4 AESV2 known-password fixtures pass with
+  correct and incorrect password outcomes.
 - NuGet package project entries retain licenses and Phase 1–8 documentation.
 - No complete WCAG, PDF/UA or reference-corpus implementation is claimed.
 

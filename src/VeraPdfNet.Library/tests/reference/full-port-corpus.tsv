@@ -7,5 +7,8 @@ xmp-roundtrip-success	XMP	valid	phase2-xmp-reference.tsv	Representative bag/stru
 xmp-malformed-failure	XMP	failed	phase2-xmp-reference.tsv	Missing description or malformed control
 encrypted-encrypted-failure	SECURITY	failed	native-parser-fixture	Encrypt Standard dictionary
 encrypted-malformed-failure	SECURITY	failed	native-parser-fixture	Null or unresolved Encrypt
+encrypted-r2-success	SECURITY	passed	native-parser-fixture	R=2 known-password string decryption
+encrypted-r3-success	SECURITY	passed	native-parser-fixture	R=3 known-password RC4 string decryption
+encrypted-r4-aes-success	SECURITY	passed	native-parser-fixture	R=4 AESV2 known-password string decryption
 structure-document-success	PDFUA	passed	native-generated	Document/P structure elements
 structure-table-review	PDFUA	unknown	native-generated	Table headers requiring unresolved semantics

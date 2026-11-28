@@ -36,20 +36,17 @@ public sealed class StandardPdfSecurityHandler : IPdfStreamDecryptor
         var length = GetInteger(encryptionDictionary, "Length") ?? 40;
         if (length is <= 0 or > 256 || length % 8 != 0)
             throw new InvalidDataException("The encryption key length is invalid.");
+        var permissions = GetInteger(encryptionDictionary, "P")
+            ?? throw new InvalidDataException("The encryption dictionary /P entry is missing.");
+        var encryptMetadata = GetBoolean(encryptionDictionary, "EncryptMetadata") ?? true;
 
         var id = GetFirstIdBytes(idValue);
-        var permissions = GetPermissionsBytes(encryptionDictionary);
         var paddedPassword = PadPassword(password);
-
-        var ownerPassword = RecoverOwnerPassword(o, revision, length, paddedPassword);
-        var candidatePasswords = new[] { paddedPassword, ownerPassword };
-        foreach (var candidate in candidatePasswords)
-        {
-            var fileKey = ComputeFileKey(candidate, o, permissions, revision, length, id);
-            if (MatchesUserKey(fileKey, u, id, revision))
-                return new StandardPdfSecurityHandler(fileKey, IsAesCryptFilter(encryptionDictionary));
-        }
-        throw new InvalidDataException("The PDF password is incorrect.");
+        var fileKey = ComputeFileKey(paddedPassword, o, permissions, revision, length, id,
+            encryptMetadata);
+        if (!MatchesUserKey(fileKey, u, id, revision))
+            throw new InvalidDataException("The PDF password is incorrect.");
+        return new StandardPdfSecurityHandler(fileKey, IsAesCryptFilter(encryptionDictionary));
     }
 
     public byte[] Decrypt(byte[] data, CosKey objectKey) =>
@@ -63,7 +60,7 @@ public sealed class StandardPdfSecurityHandler : IPdfStreamDecryptor
         var key = ComputeObjectKey(objectKey, _aes);
         if (!_aes)
             return Rc4(data, key);
-        if (data.Length < 16)
+        if (data.Length < 32 || (data.Length - 16) % 16 != 0)
             throw new InvalidDataException("An AES-encrypted PDF string or stream is truncated.");
         using var aes = Aes.Create();
         aes.Mode = CipherMode.CBC;
@@ -101,17 +98,19 @@ public sealed class StandardPdfSecurityHandler : IPdfStreamDecryptor
     private static byte[] ComputeFileKey(
         byte[] password,
         byte[] owner,
-        byte[] permissions,
+        int permissions,
         int revision,
         int length,
-        byte[] id)
+        byte[] id,
+        bool encryptMetadata)
     {
+        var permissionBytes = GetPermissionsBytes(permissions);
         using var md5 = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
         md5.AppendData(password);
         md5.AppendData(owner);
-        md5.AppendData(permissions);
+        md5.AppendData(permissionBytes);
         md5.AppendData(id);
-        if (revision >= 4)
+        if (revision >= 4 && !encryptMetadata)
             md5.AppendData([0xff, 0xff, 0xff, 0xff]);
         var digest = md5.GetHashAndReset();
         if (revision == 2)
@@ -145,30 +144,9 @@ public sealed class StandardPdfSecurityHandler : IPdfStreamDecryptor
 
         var candidate = MD5.HashData([.. Padding(), .. id]);
         candidate = Rc4(candidate, fileKey);
-        for (var i = 1; i < 20; i++)
+        for (var i = 1; i <= 20; i++)
             candidate = Rc4(candidate, fileKey.Select(value => (byte)(value ^ i)).ToArray());
         return u.Length >= 16 && u.AsSpan(0, 16).SequenceEqual(candidate);
-    }
-
-    private static byte[] RecoverOwnerPassword(byte[] o, int revision, int length, byte[] ownerPassword)
-    {
-        var digest = MD5.HashData(ownerPassword);
-        if (revision >= 3)
-            for (var i = 0; i < 50; i++)
-                digest = MD5.HashData(digest);
-        var result = o;
-        var keyLength = revision == 2 ? 5 : length / 8;
-        var key = digest[..Math.Min(keyLength, digest.Length)];
-        for (var i = 19; i >= 0; i--)
-            result = Rc4(result, key.Select(value => (byte)(value ^ i)).ToArray());
-        return PadOwnerResult(result);
-    }
-
-    private static byte[] PadOwnerResult(byte[] result)
-    {
-        var padded = new byte[32];
-        Array.Copy(result, padded, Math.Min(result.Length, 32));
-        return padded;
     }
 
     private static byte[] Rc4(byte[] data, byte[] key)
@@ -207,9 +185,8 @@ public sealed class StandardPdfSecurityHandler : IPdfStreamDecryptor
          0x2e, 0x2e, 0x00, 0xb6, 0xd0, 0x68, 0x3e, 0x80,
          0x2f, 0x0c, 0xa9, 0xfe, 0x64, 0x53, 0x69, 0x7a];
 
-    private static byte[] GetPermissionsBytes(CosDictionary dictionary)
+    private static byte[] GetPermissionsBytes(int value)
     {
-        var value = GetInteger(dictionary, "P") ?? 0;
         var unsigned = unchecked((uint)value);
         return [(byte)unsigned, (byte)(unsigned >> 8), (byte)(unsigned >> 16), (byte)(unsigned >> 24)];
     }
@@ -250,5 +227,10 @@ public sealed class StandardPdfSecurityHandler : IPdfStreamDecryptor
     private static byte[]? GetString(CosDictionary dictionary, string name) =>
         dictionary.TryGetValue(name, out var value) && value is CosString stringValue
             ? stringValue.Value
+            : null;
+
+    private static bool? GetBoolean(CosDictionary dictionary, string name) =>
+        dictionary.TryGetValue(name, out var value) && value is CosBoolean boolean
+            ? boolean.Value
             : null;
 }

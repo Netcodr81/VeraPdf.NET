@@ -19,6 +19,151 @@ public class ParserLibraryTests
     }
 
     [Fact]
+    public void RevisionTwoEncryptedPdfDecryptsStringWithKnownPassword()
+    {
+        var password = "secret";
+        var id = new byte[16];
+        for (var index = 0; index < id.Length; index++)
+            id[index] = (byte)(0x10 + index);
+        var o = new byte[32];
+        var permissions = unchecked((uint)-4);
+        var permissionBytes = new[]
+        {
+            (byte)permissions,
+            (byte)(permissions >> 8),
+            (byte)(permissions >> 16),
+            (byte)(permissions >> 24)
+        };
+        var paddedPassword = PadPasswordForSecurityTest(password);
+        using var keyHash = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
+        keyHash.AppendData(paddedPassword);
+        keyHash.AppendData(o);
+        keyHash.AppendData(permissionBytes);
+        keyHash.AppendData(id);
+        var fileKey = keyHash.GetHashAndReset()[..5];
+        var u = Rc4ForTest(PaddingForSecurityTest(), fileKey);
+        var plaintext = Encoding.ASCII.GetBytes("classified");
+        var objectKey = new CosKey(3, 0);
+        using var objectHash = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
+        objectHash.AppendData(fileKey);
+        objectHash.AppendData([
+            (byte)objectKey.ObjectNumber,
+            (byte)(objectKey.ObjectNumber >> 8),
+            (byte)(objectKey.ObjectNumber >> 16),
+            (byte)objectKey.Generation,
+            (byte)(objectKey.Generation >> 8)
+        ]);
+        var encryptedObjectKey = objectHash.GetHashAndReset()[..10];
+        var ciphertext = Rc4ForTest(plaintext, encryptedObjectKey);
+
+        var prefix = "%PDF-1.7\n";
+        var catalog = "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n";
+        var pages = "2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n";
+        var encrypt = $"4 0 obj\n<< /Filter /Standard /V 1 /R 2 /Length 40 /P -4 " +
+                      $"/O <{Convert.ToHexString(o).ToLowerInvariant()}> " +
+                      $"/U <{Convert.ToHexString(u).ToLowerInvariant()}> >>\nendobj\n";
+        var text = $"3 0 obj\n<{Convert.ToHexString(ciphertext).ToLowerInvariant()}>\nendobj\n";
+        var pdf = new StringBuilder(prefix);
+        var offsets = new long[5];
+        offsets[1] = Encoding.ASCII.GetByteCount(pdf.ToString());
+        pdf.Append(catalog);
+        offsets[2] = Encoding.ASCII.GetByteCount(pdf.ToString());
+        pdf.Append(pages);
+        offsets[3] = Encoding.ASCII.GetByteCount(pdf.ToString());
+        pdf.Append(text);
+        offsets[4] = Encoding.ASCII.GetByteCount(pdf.ToString());
+        pdf.Append(encrypt);
+        var xrefOffset = Encoding.ASCII.GetByteCount(pdf.ToString());
+        pdf.Append("xref\n0 5\n");
+        pdf.Append("0000000000 65535 f \n");
+        for (var objectNumber = 1; objectNumber <= 4; objectNumber++)
+            pdf.Append($"{offsets[objectNumber]:0000000000} 00000 n \n");
+        pdf.Append("trailer\n<< /Size 5 /Root 1 0 R ");
+        pdf.Append($"/Encrypt 4 0 R /ID [<{Convert.ToHexString(id).ToLowerInvariant()}> ");
+        pdf.Append($"<{Convert.ToHexString(id).ToLowerInvariant()}>] >>\n");
+        pdf.Append($"startxref\n{xrefOffset}\n%%EOF");
+
+        using var reader = PdfDocumentReader.Open(
+            new MemoryStream(Encoding.ASCII.GetBytes(pdf.ToString())),
+            "secret",
+            leaveOpen: false);
+        Assert.True(reader.IsEncrypted);
+        Assert.Null(reader.EncryptionError);
+        var resolved = Assert.IsType<CosIndirectObject>(reader.Resolve(new CosKey(3, 0)));
+        var value = Assert.IsType<CosString>(resolved.Value);
+        Assert.Equal("classified", value.Text);
+
+        using var wrongPassword = PdfDocumentReader.Open(
+            new MemoryStream(Encoding.ASCII.GetBytes(pdf.ToString())),
+            "wrong",
+            leaveOpen: false);
+        Assert.True(wrongPassword.IsEncrypted);
+        Assert.Equal("The PDF password is incorrect.", wrongPassword.EncryptionError);
+    }
+
+    [Fact]
+    public void RevisionThreeEncryptedPdfAuthenticatesKnownPassword()
+    {
+        const string password = "secret";
+        var id = Enumerable.Range(0, 16).Select(index => (byte)(0x20 + index)).ToArray();
+        var o = new byte[32];
+        var p = unchecked((int)-4);
+        var permissionBytes = LowOrderPermissions(p);
+        var fileKey = ComputeRevisionThreeOrFourFileKey(
+            password, o, permissionBytes, id, 128,
+            encryptMetadata: true);
+        var u = ComputeRevisionThreeOrFourUserKey(fileKey, id);
+        var rc4ObjectKey = ComputeRc4ObjectKey(fileKey, new CosKey(3, 0));
+        var ciphertext = Rc4ForTest(Encoding.ASCII.GetBytes("classified"), rc4ObjectKey);
+        var pdf = CreateEncryptedR2OrR3Pdf(3, 128, o, u, id, ciphertext);
+        using var reader = PdfDocumentReader.Open(
+            new MemoryStream(Encoding.ASCII.GetBytes(pdf)),
+            password,
+            leaveOpen: false);
+        Assert.True(reader.IsEncrypted);
+        Assert.Null(reader.EncryptionError);
+        var resolved = Assert.IsType<CosIndirectObject>(reader.Resolve(new CosKey(3, 0)));
+        var text = Assert.IsType<CosString>(resolved.Value);
+        Assert.Equal("classified", text.Text);
+    }
+
+    [Fact]
+    public void RevisionFourAesEncryptedStringDecryptsWithKnownPassword()
+    {
+        const string password = "secret";
+        var id = Enumerable.Range(0, 16).Select(index => (byte)(0x40 + index)).ToArray();
+        var o = new byte[32];
+        var p = unchecked((int)-4);
+        var fileKey = ComputeRevisionThreeOrFourFileKey(
+            password, o, LowOrderPermissions(p), id, 128,
+            encryptMetadata: true);
+        var u = ComputeRevisionThreeOrFourUserKey(fileKey, id);
+        var iv = Enumerable.Range(0, 16).Select(index => (byte)(0x80 + index)).ToArray();
+        var aesObjectKey = ComputeAesObjectKey(fileKey, new CosKey(3, 0));
+        var plaintext = Encoding.ASCII.GetBytes("classified");
+        var padded = PadAesPkcs7(plaintext);
+        using var aes = Aes.Create();
+        aes.Mode = CipherMode.CBC;
+        aes.Padding = PaddingMode.None;
+        aes.Key = aesObjectKey;
+        aes.IV = iv;
+        using var encryptor = aes.CreateEncryptor();
+        var encrypted = encryptor.TransformFinalBlock(padded, 0, padded.Length);
+        var ciphertext = iv.Concat(encrypted).ToArray();
+
+        var pdf = CreateEncryptedR4AesPdf(o, u, id, ciphertext);
+        using var reader = PdfDocumentReader.Open(
+            new MemoryStream(Encoding.ASCII.GetBytes(pdf)),
+            password,
+            leaveOpen: false);
+        Assert.True(reader.IsEncrypted);
+        Assert.Null(reader.EncryptionError);
+        var resolved = Assert.IsType<CosIndirectObject>(reader.Resolve(new CosKey(3, 0)));
+        var text = Assert.IsType<CosString>(resolved.Value);
+        Assert.Equal("classified", text.Text);
+    }
+
+    [Fact]
     public void StandardSecurityAuthenticatesRevisionTwoEmptyPassword()
     {
         var padding = new byte[32];
@@ -830,6 +975,160 @@ public class ParserLibraryTests
 
         var parsed = new TrueTypeFontInfo(font);
         Assert.Equal(0x41, parsed.CharacterToGlyph[0x41]);
+    }
+
+    private static byte[] PadPasswordForSecurityTest(string password)
+    {
+        var bytes = Encoding.Latin1.GetBytes(password);
+        var padded = PaddingForSecurityTest();
+        Array.Copy(bytes, padded, Math.Min(bytes.Length, 32));
+        return padded;
+    }
+
+    private static byte[] PaddingForSecurityTest() =>
+        [0x28, 0xbf, 0x4e, 0x5e, 0x4e, 0x75, 0x8a, 0x41,
+         0x64, 0x00, 0x4e, 0x56, 0xff, 0xfa, 0x01, 0x08,
+         0x2e, 0x2e, 0x00, 0xb6, 0xd0, 0x68, 0x3e, 0x80,
+         0x2f, 0x0c, 0xa9, 0xfe, 0x64, 0x53, 0x69, 0x7a];
+
+    private static byte[] LowOrderPermissions(int permissions)
+    {
+        var unsigned = unchecked((uint)permissions);
+        return [(byte)unsigned, (byte)(unsigned >> 8), (byte)(unsigned >> 16), (byte)(unsigned >> 24)];
+    }
+
+    private static byte[] ComputeRevisionThreeOrFourFileKey(
+        string password,
+        byte[] owner,
+        byte[] permissions,
+        byte[] id,
+        int length,
+        bool encryptMetadata)
+    {
+        using var md5 = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
+        md5.AppendData(PadPasswordForSecurityTest(password));
+        md5.AppendData(owner);
+        md5.AppendData(permissions);
+        md5.AppendData(id);
+        if (!encryptMetadata)
+            md5.AppendData([0xff, 0xff, 0xff, 0xff]);
+        var digest = md5.GetHashAndReset();
+        var keyLength = length / 8;
+        var key = digest[..keyLength];
+        for (var index = 0; index < 50; index++)
+            key = MD5.HashData(key)[..keyLength];
+        return key;
+    }
+
+    private static byte[] ComputeRevisionThreeOrFourUserKey(byte[] fileKey, byte[] id)
+    {
+        var candidate = MD5.HashData(PaddingForSecurityTest().Concat(id).ToArray());
+        candidate = Rc4ForTest(candidate, fileKey);
+        for (var index = 1; index <= 20; index++)
+            candidate = Rc4ForTest(candidate,
+                fileKey.Select(value => (byte)(value ^ index)).ToArray());
+        return candidate;
+    }
+
+    private static byte[] ComputeRc4ObjectKey(byte[] fileKey, CosKey objectKey)
+    {
+        using var md5 = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
+        md5.AppendData(fileKey);
+        md5.AppendData([
+            (byte)objectKey.ObjectNumber,
+            (byte)(objectKey.ObjectNumber >> 8),
+            (byte)(objectKey.ObjectNumber >> 16),
+            (byte)objectKey.Generation,
+            (byte)(objectKey.Generation >> 8)
+        ]);
+        return md5.GetHashAndReset()[..Math.Min(fileKey.Length + 5, 16)];
+    }
+
+    private static byte[] ComputeAesObjectKey(byte[] fileKey, CosKey objectKey)
+    {
+        using var md5 = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
+        md5.AppendData(fileKey);
+        md5.AppendData([
+            (byte)objectKey.ObjectNumber,
+            (byte)(objectKey.ObjectNumber >> 8),
+            (byte)(objectKey.ObjectNumber >> 16),
+            (byte)objectKey.Generation,
+            (byte)(objectKey.Generation >> 8)
+        ]);
+        md5.AppendData([0x73, 0x41, 0x6c, 0x54]);
+        return md5.GetHashAndReset();
+    }
+
+    private static byte[] PadAesPkcs7(byte[] plaintext)
+    {
+        var padding = 16 - (plaintext.Length % 16);
+        return plaintext.Concat(Enumerable.Repeat((byte)padding, padding)).ToArray();
+    }
+
+    private static string CreateEncryptedR2OrR3Pdf(
+        int revision,
+        int length,
+        byte[] o,
+        byte[] u,
+        byte[] id,
+        byte[] ciphertext)
+    {
+        var prefix = "%PDF-1.7\n";
+        var catalog = "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n";
+        var pages = "2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n";
+        var encrypt = $"4 0 obj\n<< /Filter /Standard /V {(revision == 2 ? 1 : 2)} " +
+                      $"/R {revision} /Length {length} /P -4 " +
+                      $"/O <{Convert.ToHexString(o).ToLowerInvariant()}> " +
+                      $"/U <{Convert.ToHexString(u).ToLowerInvariant()}> >>\nendobj\n";
+        var text = $"3 0 obj\n<{Convert.ToHexString(ciphertext).ToLowerInvariant()}>\nendobj\n";
+        return CreateEncryptionFixture(prefix, catalog, pages, text, encrypt, id);
+    }
+
+    private static string CreateEncryptedR4AesPdf(
+        byte[] o,
+        byte[] u,
+        byte[] id,
+        byte[] ciphertext)
+    {
+        var prefix = "%PDF-1.7\n";
+        var catalog = "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n";
+        var pages = "2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n";
+        var encrypt = $"4 0 obj\n<< /Filter /Standard /V 4 /R 4 /Length 128 /P -4 " +
+                      $"/O <{Convert.ToHexString(o).ToLowerInvariant()}> " +
+                      $"/U <{Convert.ToHexString(u).ToLowerInvariant()}> " +
+                      "/EncryptMetadata true /CF << /StdCF << /Type /CryptFilter /CFM /AESV2 /Length 16 >> >> " +
+                      "/StmF /StdCF /StrF /StdCF >>\nendobj\n";
+        var text = $"3 0 obj\n<{Convert.ToHexString(ciphertext).ToLowerInvariant()}>\nendobj\n";
+        return CreateEncryptionFixture(prefix, catalog, pages, text, encrypt, id);
+    }
+
+    private static string CreateEncryptionFixture(
+        string prefix,
+        string catalog,
+        string pages,
+        string text,
+        string encrypt,
+        byte[] id)
+    {
+        var pdf = new StringBuilder(prefix);
+        var offsets = new long[5];
+        offsets[1] = Encoding.ASCII.GetByteCount(pdf.ToString());
+        pdf.Append(catalog);
+        offsets[2] = Encoding.ASCII.GetByteCount(pdf.ToString());
+        pdf.Append(pages);
+        offsets[3] = Encoding.ASCII.GetByteCount(pdf.ToString());
+        pdf.Append(text);
+        offsets[4] = Encoding.ASCII.GetByteCount(pdf.ToString());
+        pdf.Append(encrypt);
+        var xrefOffset = Encoding.ASCII.GetByteCount(pdf.ToString());
+        pdf.Append("xref\n0 5\n0000000000 65535 f \n");
+        for (var objectNumber = 1; objectNumber <= 4; objectNumber++)
+            pdf.Append($"{offsets[objectNumber]:0000000000} 00000 n \n");
+        pdf.Append("trailer\n<< /Size 5 /Root 1 0 R ");
+        pdf.Append($"/Encrypt 4 0 R /ID [<{Convert.ToHexString(id).ToLowerInvariant()}> ");
+        pdf.Append($"<{Convert.ToHexString(id).ToLowerInvariant()}>] >>\n");
+        pdf.Append($"startxref\n{xrefOffset}\n%%EOF");
+        return pdf.ToString();
     }
 
     private static byte[] Rc4ForTest(byte[] data, byte[] key)

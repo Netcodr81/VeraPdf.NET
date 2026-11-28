@@ -208,6 +208,7 @@ public sealed class PdfDocumentReader : IDisposable
         var latestOffset = FindLastStartXref();
         StartXref = latestOffset;
         ReadRevisions(latestOffset);
+        EnsureEncryptionState();
     }
 
     private void ReadHeader()

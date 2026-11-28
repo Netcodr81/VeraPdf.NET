@@ -97,7 +97,32 @@ incomplete model traversal.
 
 ## Implementation phases
 
+### Phase status summary
+
+| Phase | Status | Remaining work |
+|---|---|---|
+| 1. Contract and package baseline | Complete for native supported scope | Public NuGet publication and external consumer validation |
+| 2. Native parser foundation | Complete for native supported scope | R=5/6 and differential reference-corpus coverage |
+| 3. Model and object graph | Partial | Specialized font, image, annotation, structure and external-model adapters |
+| 4. Profiles and native expression engine | Partial | Complete JavaScript-compatible grammar, execution budgets and expression differential fixtures |
+| 5. Rule execution and model traversal | Partial | Complete profile traversal, all bundled rules and reference-corpus parity |
+| 6. XMP, RDF and extension schemas | Partial | Full RDF normalization, remaining serializers and profile-specific type gaps |
+| 7. Features | Partial | Remaining 26 reference feature modules and report parity |
+| 8. Metadata repair | Complete for native supported scope | Remaining fixer ownership/rollback semantics and before/after differential fixtures |
+| 9. PDF/UA, structure and WCAG accessibility | Partial | Complete reading order, linked structure, WCAG rules and reference corpus |
+| 10. Batch, policy and reports | Complete for native supported scope | XSLT and complete upstream report/policy formats |
+| 11. Reference-corpus validation | Partial | External PDF/A, PDF/UA, malformed, encrypted and ISO 32000 differential corpora |
+| 12. Package and application integration | Partial | NuGet signing/publishing, platform matrix and consumer examples |
+
+“Complete for native supported scope” means native behavior and focused tests exist
+for the documented bounded scope. It is not a conformance claim and does not
+include reference-corpus, upstream module or publication parity.
+
 ### Phase 1: Contract and package baseline
+
+**Status: Complete for the native supported scope.** Public contracts, immutable
+validation/profile/result models, package projects, pinned snapshot inventory,
+license resources and local NuGet generation are implemented.
 
 - Establish public API contracts and semantic versioning.
 - Define immutable validation options, profile identifiers and result models.
@@ -113,6 +138,11 @@ Gate:
 
 ### Phase 2: Native parser foundation
 
+**Status: Complete for the native supported scope.** Native PDF header, xref,
+xref streams, object streams, incremental revisions, stream decoding,
+malformed bounds and R=2–4 Standard security behavior are implemented with
+focused tests.
+
 - Complete PDF header, xref, incremental revisions, object streams and streams.
 - Complete encryption detection, password handling and supported decryption.
 - Complete malformed, boundary, offset and resource-limit behavior.
@@ -126,6 +156,10 @@ Gate:
 
 ### Phase 3: Model and object graph
 
+**Status: Partial.** Core COS/PD, encryption, simple-font, link/destination,
+inline-image, output-intent and structure adapters exist. Specialized and
+external model families remain incomplete.
+
 - Complete `VeraPdf.Model.Core` contracts for COS, PD, SE/SA, operators and
   external resources.
 - Complete exact scalar, link, null, object-key and inheritance semantics.
@@ -138,6 +172,11 @@ Gate:
 - missing model evidence remains null/Unknown, never fabricated.
 
 ### Phase 4: Profiles and native expression engine
+
+**Status: Partial.** All 15 profiles load and a bounded native expression engine
+supports arithmetic, comparisons, ternary, regex, variables, arrays and
+short-circuit booleans. Complete JavaScript/Rhino-compatible grammar and
+differential fixtures remain.
 
 - Bundle and index PDF/A, PDF/UA, WTPDF and supported WCAG profiles.
 - Implement or integrate a licensing-compatible JavaScript-compatible engine.
@@ -153,6 +192,10 @@ Gate:
 
 ### Phase 5: Rule execution and model traversal
 
+**Status: Partial.** Native PDF validation executes supported parser-backed
+contexts and returns Pass/Fail/Unknown assertions. Complete profile traversal,
+every bundled rule and reference-corpus parity remain.
+
 - Implement rule traversal for every supported model object.
 - Implement profile selection, assertion collection and compliance state.
 - Implement Pass/Fail/Unknown semantics and location/context normalization.
@@ -164,6 +207,10 @@ Gate:
 - unsupported rules are never reported as passing.
 
 ### Phase 6: XMP, RDF and extension schemas
+
+**Status: Partial.** Registry, paths, packets, scalar/mutation/serialization,
+common extension schemas and bounded structured-value validation are native.
+Full RDF normalization and remaining profile-specific gaps remain.
 
 - Complete RDF parsing/normalization/serialization and alias behavior.
 - Complete extension schema registration and profile-aware value validation.
@@ -177,6 +224,10 @@ Gate:
 
 ### Phase 7: Features
 
+**Status: Partial.** Native document, page, catalog, font and annotation feature
+data plus XML output are implemented. The remaining reference feature modules
+and report parity are not complete.
+
 - Port feature extraction modules in bounded groups.
 - Use the native model graph rather than re-reading PDF data independently.
 - Provide structured feature types plus XML/JSON/text reporting.
@@ -189,6 +240,10 @@ Gate:
 
 ### Phase 8: Metadata repair
 
+**Status: Complete for the native supported scope.** Missing and malformed
+XMP packets can be repaired or rejected, rewritten and reopened in the native
+PDF rewrite path.
+
 - Implement in-place or stream-owned repair operations.
 - Preserve document ownership and original stream evidence.
 - Implement supported failure, no-change and rollback behavior.
@@ -200,6 +255,10 @@ Gate:
 - no repair reports success if the document was not changed safely or reopened.
 
 ### Phase 9: PDF/UA, structure and WCAG accessibility
+
+**Status: Partial.** Role maps, language, Alt/ActualText, table/list/heading
+facts and bounded marked-content traversal are native. Complete reading order,
+linked structure, WCAG algorithms and corpus agreement remain.
 
 - Complete role mapping, structure types, reading order, alternate text,
   table, list, heading and annotation semantics.
@@ -215,6 +274,10 @@ Gate:
 
 ### Phase 10: Batch, policy and reports
 
+**Status: Complete for the native supported scope.** File, explicit-file and
+directory processing, policy decisions, plugin hooks and XML/JSON reports are
+implemented natively.
+
 - Add batch APIs over streams/files without making the library a GUI or CLI.
 - Add policy decisions and plugin contracts.
 - Add native XML/JSON/report serializers and optional XSLT support.
@@ -226,6 +289,10 @@ Gate:
 - report output is reproducible and licensed for redistribution.
 
 ### Phase 11: Reference-corpus validation
+
+**Status: Partial.** Native generated/malformed/XMP/security/structure fixture
+manifest and focused tests exist. External veraPDF corpus and reference-result
+differential suites remain.
 
 - Materialize the selected `veraPDF-corpus`, `veraPDF-regression-tests` and
   integration-test subsets locally.
@@ -241,6 +308,10 @@ Gate:
 - remaining differences are documented and excluded from conformance claims.
 
 ### Phase 12: Package and application integration
+
+**Status: Partial.** Parser and Library NuGet preview packages build locally
+with symbols and license/documentation resources. Signing, publishing, a
+cross-platform matrix and clean consumer samples are not complete.
 
 - Publish signed NuGet packages with symbols and XML documentation.
 - Provide DI examples and .NET 8/10/standard compatibility decisions.

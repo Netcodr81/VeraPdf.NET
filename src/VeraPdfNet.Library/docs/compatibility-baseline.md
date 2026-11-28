@@ -36,6 +36,9 @@ The baseline currently verifies:
 - object-scoped profile variables and native COS object-context traversal;
 - deferred-rule ordering, profile tag filtering and fail/display limits;
 - malformed and boundary inputs documented by focused tests and static TSV fixtures.
+- native R=2, R=3 RC4 and R=4 AESV2 encrypted-string differential fixtures;
+- the full-port corpus manifest is valid and native-only; external Java
+  differential result provenance is not inferred from native fixture names.
 
 The baseline now includes bounded real-PDF rule execution, feature extraction,
 XMP repair, policy and processing/report behavior. It does **not** claim
