@@ -1,16 +1,33 @@
 # veraPDF Library for .NET
 
-This is an early, incomplete native .NET port of veraPDF library integration.
-The current preview can inspect the
-bundled validation profiles, read and write custom profile XML, and read a
-limited subset of XMP packets. It **does not validate
-PDFs**, evaluate rules, fully parse XMP, extract features, repair metadata, or produce
-validation reports. Do not use it to make conformance claims.
+This is a native .NET 10 port of veraPDF library integration with a bounded,
+explicitly declared implementation scope. It inspects bundled profiles, parses
+and mutates a supported XMP subset, exposes native COS/PD model adapters,
+evaluates a bounded rule-expression subset against real PDFs, extracts supported
+features, repairs supported XMP packets, processes files/batches, and emits
+XML/JSON reports.
+
+It does **not** claim complete PDF/A, PDF/UA or WTPDF/WCAG conformance. Unsupported
+rules or model objects are reported Unknown rather than treated as compliant.
+Full reference-corpus parity, Rhino-compatible expression execution, complete
+XMP/RDF, metadata-stream rewriting and upstream report transformations remain
+outside the declared supported scope.
+
+The [port phases](docs/port-phases.md) describe the path to completion;
+[port status](docs/port-status.md) records current behavior and limitations.
+The Phase 1 [port inventory](docs/port-inventory.md) and
+[compatibility baseline](docs/compatibility-baseline.md) provide the
+traceable API, dependency and reproducible-test baseline.
+The [full-port completion plan](docs/full-port-plan.md) defines the remaining
+dependency-ordered workstreams and release gates.
+The [veraPDF repository port plan](docs/veraPDF-repository-port-plan.md)
+maps the upstream repositories into a native, library-first C# port.
 
 `BuiltInProfiles.Names` lists the bundled profile names; use
 `BuiltInProfiles.Read(name)` or `ReadByFlavour(flavour)` to inspect one. `ProfileReader.Read(stream)` reads
 custom profile XML without taking ownership of the stream. Rule expressions
-are exposed as data, not executed. This reader is not an XML Schema validator:
+are exposed as data and supported expressions are available to the bounded native
+evaluator. This reader is not an XML Schema validator:
 it reads the profile fields it understands and does not retain unknown elements.
 Text is exposed as XML text rather than applying the Java reader's whitespace
 normalization.
@@ -23,9 +40,12 @@ Validation result data types are available for integration code; constructing
 one does not perform validation. They preserve the supplied compliance state,
 total check count, and termination status even when assertions are omitted.
 `ValidatorConfiguration` carries reference-compatible defaults for a future
-validator; it is not connected to a validation engine. `ValidatorConfigurationXml`
-persists the Java-mapped fields without storing the password or non-PDF extension
-option; both return to their defaults when read back.
+validator and `VeraPdfValidator` provides the bounded native validation slice.
+It executes supported expressions against parser-backed Cos/PD contexts and
+reports unsupported object types or syntax as Unknown; it does not claim
+PDF/A corpus parity or Rhino-compatible full profile execution.
+`ValidatorConfigurationXml` persists the Java-mapped fields without storing the
+password or non-PDF extension option; both return to their defaults when read back.
 
 `XmpSchemaRegistry` provides the reference standard namespaces and property
 aliases, and registers custom prefixes. Custom registrations are thread-local

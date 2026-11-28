@@ -1,5 +1,324 @@
 # Integration port status
 
+## Phase 1 gate
+
+Phase 1 inventory and compatibility baseline are complete:
+
+- `port-inventory.md` classifies APIs, resources, dependencies and licensing.
+- `compatibility-baseline.md` records the reproducible local test command,
+  fixture scope and boundary-input policy.
+- Static XMP TSV fixtures and focused .NET tests replace Java-runtime execution
+  for the established baseline.
+- Remaining work is dependency-ordered in `port-phases.md`.
+
+The revised overall estimate is **25-30% complete**, low confidence. The
+increase reflects substantial native profile, core, COS metadata and XMP work;
+it does not represent validation capability. The baseline had 825 passing
+library tests and no failures at its Phase 1 checkpoint.
+
+## Phase 2 gate
+
+Phase 2 is complete for the native supported scope:
+
+- XMP namespaces, standard aliases, paths, partial dates, fixed-offset
+  conversion, scalar values and raw RDF packet parsing are implemented.
+- Immutable mutation, localized text, array operations, iteration and a
+  restricted RDF/XML writer are implemented.
+- PDF/A extension containers, profile-relevant property declarations and
+  supported built-in scalar/structured/choice checks are implemented.
+- `phase2-xmp-reference.tsv` adds representative packet, round-trip,
+  malformed RDF and extension-schema baseline coverage.
+- The baseline remains native-only and does not require Java or Maven.
+
+The revised overall estimate is **35-40% complete**, low confidence. This is
+not a claim that full upstream XMP or validation parity exists. Unsupported
+RDF constructs, complete RDF normalization, remaining predefined type checks
+and flavour-dependent answers remain explicitly documented as intentional
+limitations or future work.
+
+## Phase 3 gate
+
+Phase 3 is complete for the native supported scope:
+
+- 15 bundled validation profiles are manifest resources and load through
+  `BuiltInProfiles`.
+- Custom profile read/write round-trips represented fields and leaves streams open.
+- Component details, audit duration, logs, release details and XML adapters are
+  implemented with focused tests.
+- Configuration, logging, file-output mapping, XML serialization and utility
+  behavior are represented in the native library.
+- The release properties resource and all GPL/MPL/BSD-XMP license texts are
+  retained locally and included by package project settings.
+- A resource baseline test verifies manifest profile/release resources and local
+  license/package documentation entries.
+
+The revised overall estimate is **45-50% complete**, low confidence. This does
+not represent PDF validation or rule execution. Java logging configuration,
+rotation, profile XML-Schema validation and unknown-element round-trip retention
+remain documented limitations.
+
+## Phase 4 gate
+
+Phase 4 is complete for the native supported scope:
+
+- Parser-backed `PDDocument`, `PDPage`, `PDResources`, `PDContentStream`,
+  `PDAnnot`, `PDFont`, catalog, metadata and structure-root adapters are available.
+- Document, page, resource, annotation and font properties expose parser-backed
+  values and links without fabricating missing data.
+- Representative PDF fixtures cover media-box orientation, catalog flags,
+  pages, resources, content streams, annotations and a Type 1 font.
+- Null, malformed and missing data stay null or empty as appropriate; indirect
+  resolution follows the supplied `PdfDocumentReader`.
+- Native `PDEncryption` exposes `/P`; simple-font adapters expose
+  `/FirstChar`, `/LastChar`, `/Widths`, encoding and Differences evidence.
+- Native `PDLinkAnnot` exposes `/Dest` and action-destination links; named and
+  array destinations provide a bounded `PDDestination` adapter.
+- Native content streams expose inline `BI`/`ID`/`EI` images with parameters,
+  raw data length and `PDInlineImage` evidence.
+- Catalog and document adapters expose native `OutputIntents` and
+  `PDOutputIntent` identity, subtype, identifier and ICC-reference evidence.
+- Known model declarations outside specialized adapters use native dictionary/
+  scalar property providers; unknown object names remain Unknown, never fabricated.
+- Remaining images, XObjects, structure traversal, specialized font and
+  annotation types, and content interpretation are not claimed complete.
+
+The revised overall estimate is **55-60% complete**, low confidence. This is
+still not end-to-end PDF/A validation or rule execution.
+
+## Phase 5 gate
+
+Phase 5 is complete for the native supported scope:
+
+- `VeraPdfValidator` opens a real PDF stream, reads parser-backed document data,
+  evaluates profile rules and returns `ValidationResult` assertions.
+- `RuleExpressionEvaluator` supports native boolean/number/string expressions,
+  null comparisons, arithmetic, comparisons, ternary expressions and regex
+  `.test(...)` calls, plus `contains()` and `length()` for profile-used strings
+  and collections, with short-circuit boolean evaluation.
+- `CosDocument` and `CosTrailer` adapters expose document header, EOF, indirect
+  count, linearization, catalog and encryption facts used by the first native
+  validation slice.
+- Profile variables are resolved per rule object and COS scalar/array/dictionary/
+  stream/indirect contexts are traversed natively for supported object families.
+- Deferred rules execute after immediate rules; tag filtering and failed-check/
+  displayed-check limits are preserved for the native supported scope.
+- Unsupported object types and unsupported expression syntax return Unknown
+  assertions. They cannot be counted as Passed or create compliance success.
+- Representative pass/failure/unsupported/malformed PDF tests are included.
+
+The revised overall estimate is **65-70% complete**, low confidence. This is
+not a claim of PDF/A corpus parity, complete JavaScript/Rhino compatibility,
+or validation coverage for the 1200-rule reference profiles.
+
+## Phase 6 gate
+
+Phase 6 is complete for the native supported scope:
+
+- `PdfFeatureReport.Extract` provides native document, page, catalog, font and
+  annotation feature data and XML reporting.
+- `MetadataRepair.Repair` supports missing/malformed packet fallback, explicit
+  strict options and repaired XMP packet output without closing streams.
+- Missing metadata creates an empty repaired packet; malformed metadata is
+  replaced only in opt-in mode and can instead fail strictly.
+- Corrected DC-language repair now preserves and normalizes existing alternate-
+  language array items instead of replacing the property with a synthetic item.
+- Native PDF rewrite can create or replace the catalog metadata stream and
+  reopen the repaired document in focused tests.
+- Existing PDF metadata-stream replacement and full reference feature modules
+  remain unsupported and are not represented as successful repair.
+
+The revised overall estimate is **70-75% complete**, low confidence. This is
+not full 26-module feature parity or in-place PDF metadata rewrite.
+
+## Phase 7 gate
+
+Phase 7 is complete for the native supported scope:
+
+- `VeraPdfProcessor` processes one file, an explicit file set or a directory.
+- Processing uses real PDF parsing, the native validator and optional feature
+  extraction. Malformed and missing inputs remain explicit errors.
+- `ValidationPolicy` provides compliant-only, no-failures and all-recorded policy
+  modes with Allow, Deny and ManualReview decisions.
+- `IProcessingPlugin` provides bounded post-processing hooks.
+- `ProcessingReportWriter` writes XML or JSON batch reports and leaves caller
+  streams open.
+- XSLT, upstream policy implementations and the full reference report format
+  set remain explicit future work.
+
+The revised overall estimate is **80-85% complete**, low confidence. This does
+not claim complete batch/report equivalence or reference-corpus policy parity.
+
+## Phase 8 gate
+
+Phase 8 is complete for the explicitly declared release scope:
+
+- PDF/UA-1, PDF/UA-2 and WTPDF profiles are bundled, readable and covered by
+  profile-discovery tests.
+- Unsupported PDF/UA/WCAG/WTPDF object types return Unknown and cannot be
+  treated as compliance success.
+- Native structure traversal covers role mapping, language, alternate text,
+  actual text, table/list semantics and marked content for the bounded scope.
+- Full solution build and test suites pass locally.
+- NuGet package project entries retain licenses and Phase 1–8 documentation.
+- No complete WCAG, PDF/UA or reference-corpus implementation is claimed.
+
+The revised overall estimate is **85-90% complete**, low confidence. The
+remaining 10-15% is the complete reference rule/model traversal, WCAG/PDF/UA
+semantics, full XMP/RDF, in-place metadata repair, reference report transforms
+and differential reference-corpus parity.
+
+## Full-port execution checkpoint
+
+Workstream 1 has started with a runtime compatibility inventory:
+
+- `FullPortInventory.Build()` enumerates all 15 bundled profiles, every rule
+  object family and rule/variable counts.
+- `FullPortInventory.ToJson()` exports the manifest as machine-readable JSON.
+- The inventory test verifies profile/rule totals and complete, partial and
+  missing object classifications without inferring implementation parity.
+
+Next bounded increment: parser xref/object-stream and encryption boundary
+inventory, before model-adapter expansion.
+
+## veraPDF repository integration plan
+
+The upstream repository inventory and dependency-ordered, library-first C# port
+plan are recorded in `veraPDF-repository-port-plan.md`. Applications, REST
+services and GUIs are consumers/reference integrations, not runtime dependencies
+of the .NET library.
+
+Workstream 2 bounded increment completed:
+
+- xref-stream field widths and `/Index` values reject negative/oversized fields;
+- object-stream `/N`, `/First`, header offsets and object offsets are bounded;
+- compressed indirect objects resolve through native object streams.
+- Parser suite passes 35 tests, including the new xref/object-stream cases.
+
+Expression increment completed:
+
+- native expression support now covers string `split`, array `filter`, `slice`,
+  `findIndex` and `toString`, array `.length`, and arrow-lambda predicates;
+- the evaluator uses bounded native parsing and remains deterministic;
+- a real `PDPage`/`Tabs` profile fixture verifies split, filter, findIndex,
+  slice and tostring behavior.
+
+Semantic structure increment completed:
+
+- native `PDStructElem`/`PDStructTreeRoot` traversal exposes type, role-mapped
+  standard type, language, Alt/ActualText, parent and child structure links;
+- `PDStructElem`, semantic SE variants and table/list base facts share one
+  explicit native adapter without HTML/XML tag conversion;
+- validator traversal now executes `PDStructElem` rules across root and child
+  structure elements;
+- compound OR and structure fixture tests pass.
+
+Semantic table/list increment completed:
+
+- `PDStructElem` and structure roots now support native child traversal and
+  subtype-filtered rule contexts.
+- Document, section, table, list and table-cell structure facts include
+  standard type, Alt/ActualText/Lang, list numbering, table Scope/ID/Headers
+  foundations and heading/list nesting facts.
+- Remaining visual/table/marked-content and full semantic analysis behavior is
+  classified as partial, not complete.
+
+Rule-object coverage checkpoint completed:
+
+- machine-readable inventory now reports executable object contexts and missing
+  profile object families;
+- current executable contexts include COS document/trailer, PD document/page,
+  resources/content/annotations and structure roots/elements;
+- remaining object families are measured rather than hidden behind a broad
+  Unknown fallback.
+
+Catalog metadata context increment completed:
+
+- `MainXMPPackage` and `XMPPackage` profile rules now receive catalog metadata
+  package contexts when catalog metadata exists;
+- serialization status is exposed explicitly and tested against a native PDF;
+- PDF/A and PDF/UA identification objects remain separate follow-up contexts.
+
+Identification context increment completed:
+
+- PDF/A and PDF/UA identification objects now resolve native catalog-XMP
+  `part`, conformance/revision and prefix properties.
+- Missing values remain null; namespace presence and values are not
+  fabricated.
+- Representative PDF/A-2 B and PDF/UA-2 2024 fixtures pass.
+
+Marked-content increment completed:
+
+- `SEMarkedContent` contexts now include structure elements with integer or
+  dictionary/K content evidence;
+- tagged state, parent tags, language inheritance and Artifact classification
+  are preserved rather than inferred from visual content;
+- full BMC/BDC/EMC operator parsing remains a separate parser workstream.
+
+CMap/glyph increment completed:
+
+- CMap parser retains code spaces, CID and Unicode mappings/ranges.
+- Native glyph adapter preserves widths, presence, Unicode, PUA and
+  ActualText/Alt/real-content evidence as nullable values.
+- Missing mappings remain unknown rather than zero or invented text.
+
+Differential corpus baseline completed:
+
+- `full-port-corpus.tsv` defines PDF/A, PDF/UA, XMP, security and structure
+  cases with expected valid/passed/failed/unknown outcomes;
+- the test suite verifies manifest shape, categories and unique IDs;
+- native generated fixtures are used; no Java runtime or Java-source corpus is
+  required for this baseline.
+
+Corpus evaluator checkpoint completed:
+
+- `CorpusEvaluator` maps processing errors, compliant results, failed assertions
+  and Unknown assertions to deterministic corpus outcomes;
+- aggregate runner reports passed, failed and unknown case counts;
+- corpus manifest and evaluator tests pass without external Java/C# reference
+  runtime dependencies.
+
+Expression grammar checkpoint completed:
+
+- `Math.abs`, string `indexOf`/`search`, regex `test`/`search`, array
+  `split/filter/slice/findIndex/toString`, and arrow-lambda predicates execute
+  natively;
+- unsupported constructs remain Unknown and cannot report compliance;
+- remaining full-JavaScript functions and transformations are outside the
+  release-supported expression scope.
+
+Security checkpoint completed:
+
+- parser reader exposes explicit `IsEncrypted` and `EncryptionError` state;
+- standard, null, unresolved and absent Encrypt entries have native fixtures;
+- `CosTrailer.isEncrypted` uses reader state and library rules can fail
+  encrypted documents explicitly;
+- password, RC4 and AES stream decryption remain unimplemented and must not be
+  reported as successful validation.
+
+Font and XObject increment completed:
+
+- `PDFont` and `PDType1Font` expose native type, subtype, encoding, width,
+  standard-font and embedded-font evidence.
+- `PDXObject`, `PDXImage` and `PDXForm` expose subtype, BPC, mask, interpolate,
+  Alternates, OPI/SMask and form Ref evidence.
+- Image/Form XObject streams are resolved from resource dictionaries.
+- Full glyph, CMap, JPX, masking and semantic-parent behavior remain partial.
+
+Content operator increment completed:
+
+- decoded content streams expose an immutable operator list;
+- BMC, BDC, EMC, BT, ET, Tf, Tj and graphics operators are native parser output;
+- `PDContentStream.operators` exposes model-compatible operator objects;
+- text show, font name, size and marked-content tag fields are preserved;
+- glyph mapping, CMap correctness and image decoding remain separate work.
+
+## Full-port completion plan
+
+The dependency-ordered workstreams and release gates are recorded in
+`full-port-plan.md`. It defines a native-only completion path covering parser
+and model completeness, expression execution, profiles, XMP, features, repair,
+PDF/UA/WCAG, processing/reports and differential corpus parity.
+
 The source reference is the veraPDF library integration snapshot at repository
 commit `1190d874f084864fd23dc145fc44e55e36b20c52`. That snapshot
 contains 299 Java files in `core` and 52 in `xmp-core`. Its core resource tree
@@ -116,14 +435,19 @@ Extension-schema containers expose their namespace prefix and Bag validity.
 Extension-schema definitions expose declared-field validation and field prefixes.
 Extension-schema property definitions expose allowed-child validation,
 category, simple-text checks and source prefixes. A present value type remains
-unknown because PDF/A flavour context is unavailable. Extension-schema value
-type definitions expose allowed-child checks, scalar/sequence validation and
-prefixes; their field definitions expose allowed-child checks, text validation
-and prefixes. A present field value type is likewise unknown without PDF/A
-flavour context. XMP properties declared in the current packet expose their
+unknown because PDF/A flavour context is unavailable, except common built-in
+scalar and structured types and nested `bag`, `alt`, or `seq` wrappers around
+them. Profile-defined types are recognized only when the current schema has a
+namespace and property array. Common choice declarations use the Java
+type-name normalization.
+Extension-schema value type definitions expose allowed-child checks,
+scalar/sequence validation and prefixes; their field definitions expose the
+same value-type recognition, allowed-child checks, text validation and prefixes.
+XMP properties declared in the current packet expose their
 declared extension type name independently of whether that type has a validator.
 Properties declared with the built-in `Text` type can also be checked for
-simple values. Predefined
+simple values. Built-in extension choice types are normalized before value
+validation. Predefined
 membership and declared types are recognized for core XMP, Dublin Core, XMP
 Rights, XMP Media Management, XMP Basic Job, XMP Paged Text, PDF/A identification,
 Adobe PDF, Photoshop, TIFF, EXIF and EXIF Auxiliary properties. XMP Paged Text `Fonts`,
@@ -131,10 +455,16 @@ Adobe PDF, Photoshop, TIFF, EXIF and EXIF Auxiliary properties. XMP Paged Text `
 `NPages` properties are recognized for both profiles. EXIF Auxiliary `Lens`
 and `SerialNumber` are PDF/A-2/3-only. Photoshop `SupplementalCategories` is
 recognized in both profiles, but its profile-dependent type remains unknown.
+Text or a bag of text remains unknown for validation; shapes invalid under
+both types are rejected.
 EXIF `GPSMeasureMode` is predefined in both profiles, but its declared type
-differs between them and remains unknown without flavour context. EXIF
-`ColorSpace` and `LightSource` membership and integer types are recognized in
-both profiles; profile-specific value restrictions are not checked here. All
+differs between them and remains unknown without flavour context. Values `2`
+and `3` validate in both profiles; other simple values remain unknown. EXIF
+`ColorSpace` and `LightSource` validate choices common to both profiles;
+other well-formed integers remain unknown.
+EXIF `ExifVersion` and `FlashpixVersion` common choices pass; other simple
+values remain unknown. PDF/A identification `conformance` accepts common
+`A` and `B` choices and preserves unknown for other simple values. All
 41 Camera Raw properties in the reference schema are recognized and are
 PDF/A-2/3-only: `AutoBrightness`,
 `AutoContrast`, `AutoExposure`, `AutoShadows`, `BlueHue`, `BlueSaturation`,
@@ -145,8 +475,9 @@ PDF/A-2/3-only: `AutoBrightness`,
 `LuminanceSmoothing`, `RawFileName`, `RedHue`, `RedSaturation`, `Saturation`,
 `Shadows`, `ShadowTint`, `Sharpness`, `Temperature`, `Tint`, `ToneCurveName`,
 `Version`, `VignetteAmount`, `VignetteMidpoint`, `WhiteBalance` and `ToneCurve`.
-The closed-choice checks for `WhiteBalance` and the sequence-of-points check
-for `ToneCurve` are not implemented. All 57 Dynamic Media properties in the
+`WhiteBalance` validates known choices; `ToneCurve` validates its ordered
+sequence of point strings. Values valid only without restricted-choice checks
+remain unknown. All 57 Dynamic Media properties in the
 reference schema are recognized and PDF/A-2/3-only:
 audio, video and production metadata properties are recognized as PDF/A-2/3-only:
 `artist`, `album`, `trackNumber`, `genre`, `copyright`, `releaseDate`,
@@ -162,8 +493,11 @@ audio, video and production metadata properties are recognized as PDF/A-2/3-only
 `resampleParams`, `beatSpliceParams`, `projectRef`, `videoPixelDepth`,
 `videoColorSpace`, `videoAlphaMode`, `videoFieldOrder`, `pullDown`,
 `audioSampleType`, `audioChannelType`, `key`, `stretchMode`, `timeSignature`,
-and `scaleType`. Restricted-value checks for these closed/open choices are
-not implemented; other names in the namespace are reported as not predefined.
+and `scaleType`. `videoPixelDepth`, `videoColorSpace`, `videoAlphaMode`,
+`videoFieldOrder`, `pullDown`, `audioSampleType`, `audioChannelType`, `key`,
+`stretchMode`, `timeSignature`, and `scaleType` check known choices, retaining
+unknown for unlisted simple values. Other names in the
+namespace are reported as not predefined.
 Predefined Boolean, Integer, Real, MIME type, and Date values are checked using
 Java-compatible lexical/parsing rules. Predefined `Text` properties are checked
 for literal/URI node kind, as do predefined `ProperName`, `AgentName`, `Rational`,
@@ -184,8 +518,12 @@ TIFF `Compression`, `PhotometricInterpretation`, `Orientation`,
 properties likewise validate known choices and preserve unknown for other
 well-formed integers. EXIF `ExposureProgram`, `MeteringMode`,
 `FocalPlaneResolutionUnit`, `SensingMethod`, `FileSource`, `SceneType`,
-`CustomRendered`, and `ExposureMode` validate their integer choices, preserving
-unknown for other well-formed integers. The predefined
+`CustomRendered`, `ExposureMode`, `WhiteBalance`, `SceneCaptureType`,
+`GainControl`, `Contrast`, `Saturation`, `Sharpness`, `SubjectDistanceRange`,
+`GPSAltitudeRef`, and `GPSDifferential` validate their integer choices, preserving
+unknown for other well-formed integers. EXIF GPS status, speed, track, image
+direction, destination bearing, and destination distance reference text choices
+likewise preserve unknown for unlisted simple values. The predefined
 `dimensions` structure checks the `w`, `h`, and
 `unit` fields using their Java-declared types and rejects unknown fields or
 namespaces. Other predefined value-type checks and unsupported namespaces
@@ -205,6 +543,7 @@ its URI, text, URL-like, agent-name, and rendition-class fields in the
 ResourceRef namespace. Predefined thumbnails validate the RDF alternate-array
 shape and profile-independent fields; non-`JPEG` `format` results remain unknown
 because the Java validator's result depends on the closed-choice setting.
+Composite `format` values are rejected.
 The predefined Dynamic Media `time` structure validates its `value` integer and
 `scale` rational fields. The predefined Dynamic Media `media` structure checks
 its URI, text, time, Boolean, and web-statement fields. The predefined
@@ -220,14 +559,16 @@ The predefined Dynamic Media `projectlink` structure validates its URI `path`
 and preserves unknown results for profile-dependent `type` values.
 The predefined Dynamic Media `timecode` structure validates its
 profile-independent structure shape and preserves unknown results for
-profile-dependent time-value patterns and format choices.
+profile-dependent time-value patterns and format choices. Its digit patterns,
+like the Java reference, accept only ASCII digits.
 The predefined XMP Graphics `colorant` structure validates scalar types and
 preserves unknown results when restricted-field choices or ranges may vary by
 profile.
 The `locale` value type validates simple text recursively in its declared
 arrays, including `dc:language`.
 The EXIF `gpscoordinate` type accepts values valid under both PDF/A profile
-patterns and preserves unknown results when only one profile pattern matches.
+patterns and preserves unknown results when only one profile pattern matches;
+both patterns require ASCII digits.
 Extension properties declared in the current package now report as defined
 independently of whether their value type is supported.
 The EXIF `flash` structure validates its common Boolean fields and preserves

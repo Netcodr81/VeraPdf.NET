@@ -64,8 +64,8 @@ Reviewed security-sensitive areas:
 Required before production:
 
 - independent PDF security review;
-- encrypted PDF password and decryption implementation;
-- raw stream length and `/Length` indirect-value support;
+- native password/decryption boundary fixtures and known-R=2 authentication coverage;
+- encryption/decryption integration across parser and validation layers;
 - incremental save integrity tests;
 - native and managed dependency vulnerability scan;
 - release license attribution review.

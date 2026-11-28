@@ -46,6 +46,9 @@ public sealed class PdfFont
     public string? ToUnicode(long characterCode) =>
         _unicodeMap.TryGetValue(characterCode, out var text) ? text : null;
 
+    public bool IsUnicodeMappingMissing(long characterCode) =>
+        !_unicodeMap.ContainsKey(characterCode);
+
     public double GetWidth(long characterCode)
     {
         if (_dictionary.TryGetValue("Widths", out var widthValue) &&

@@ -1,0 +1,7 @@
+packet	<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:xmp="http://ns.adobe.com/xap/1.0/"><rdf:Description rdf:about="urn:phase2" dc:title="Title" xmp:CreateDate="2024-02-29T12:30:45Z"/></rdf:RDF>	urn:phase2
+literal	dc	http://purl.org/dc/elements/1.1/	title	Title
+date	xmp	http://ns.adobe.com/xap/1.0/	CreateDate	2024-02-29T12:30:45Z
+roundtrip	<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:p="http://ns.adobe.com/xap/1.0/"><rdf:Description rdf:about="urn:roundtrip"><p:Bag><rdf:Bag><rdf:li xml:lang="x-default">Default</rdf:li><rdf:li xml:lang="fr-FR">Francais</rdf:li></rdf:Bag></p:Bag><p:Struct rdf:parseType="Resource"><p:Field>Value</p:Field></p:Struct></rdf:Description></rdf:RDF>	urn:roundtrip
+malformed-control	<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:p="http://ns.adobe.com/xap/1.0/"><rdf:Description><p:Bad>bad&#1;control</p:Bad></rdf:Description></rdf:RDF>	error
+malformed-missing-description	<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:li>not-a-description</rdf:li></rdf:RDF>	error
+schema	<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:pdfaProperty="http://www.aiim.org/pdfa/ns/property#" xmlns:pdfaSchema="http://www.aiim.org/pdfa/ns/schema#" xmlns:pdfaExtension="http://www.aiim.org/pdfa/ns/extension/"><rdf:Description pdfaExtension:schemas="schemas"/></rdf:RDF>	schema

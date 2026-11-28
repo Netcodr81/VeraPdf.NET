@@ -14,6 +14,8 @@ Phase 3 adds native .NET cross-reference lookup and object resolution.
 - `W`, `Index`, `/Size`, and `/Prev` handling;
 - direct and compressed indirect-object resolution;
 - raw and Flate xref/object streams;
+- direct and indirect `/Length` stream parsing;
+- negative, oversized, missing, and unresolved stream-length rejection;
 - incremental revision merge;
 - cross-reference loop detection;
 - public `PdfDocumentReader.Open` file and stream APIs.

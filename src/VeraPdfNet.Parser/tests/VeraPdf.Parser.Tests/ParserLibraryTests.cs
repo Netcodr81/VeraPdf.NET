@@ -4,9 +4,11 @@ using VeraPdf.Parser.Cos;
 using VeraPdf.Parser.Io;
 using VeraPdf.Parser.Parser;
 using System.Text;
+using VeraPdf.Parser.Security;
 using VeraPdf.Parser.Filters;
 using VeraPdf.Parser.Pd;
 using VeraPdf.Parser.Fonts;
+using System.Security.Cryptography;
 
 public class ParserLibraryTests
 {
@@ -14,6 +16,43 @@ public class ParserLibraryTests
     public void LibraryHasStableName()
     {
         Assert.Equal("VeraPdf.Parser", ParserLibrary.Name);
+    }
+
+    [Fact]
+    public void StandardSecurityAuthenticatesRevisionTwoEmptyPassword()
+    {
+        var padding = new byte[32];
+        var paddingBytes = new byte[]
+        {
+            0x28, 0xbf, 0x4e, 0x5e, 0x4e, 0x75, 0x8a, 0x41,
+            0x64, 0x00, 0x4e, 0x56, 0xff, 0xfa, 0x01, 0x08,
+            0x2e, 0x2e, 0x00, 0xb6, 0xd0, 0x68, 0x3e, 0x80,
+            0x2f, 0x0c, 0xa9, 0xfe, 0x64, 0x53, 0x69, 0x7a
+        };
+        Array.Copy(paddingBytes, padding, padding.Length);
+        var owner = new byte[32];
+        var id = new byte[16];
+        var permissions = new byte[] { 0xfc, 0xff, 0xff, 0xff };
+        using var md5 = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
+        md5.AppendData(padding);
+        md5.AppendData(owner);
+        md5.AppendData(permissions);
+        md5.AppendData(id);
+        var fileKey = md5.GetHashAndReset()[..5];
+        var u = Rc4ForTest(paddingBytes, fileKey);
+
+        var encryption = new CosDictionary();
+        encryption.Set("Filter", new CosName("Standard"u8.ToArray()));
+        encryption.Set("R", new CosInteger(2));
+        encryption.Set("V", new CosInteger(1));
+        encryption.Set("O", new CosString(owner, false, true, 0));
+        encryption.Set("U", new CosString(u, false, true, 0));
+        encryption.Set("P", new CosInteger(-4));
+        var ids = new CosArray();
+        ids.Add(new CosString(id, false, true, 0));
+
+        var handler = StandardPdfSecurityHandler.Authenticate(encryption, ids, "");
+        Assert.NotNull(handler);
     }
 
     [Theory]
@@ -135,6 +174,30 @@ public class ParserLibraryTests
     }
 
     [Fact]
+    public void ContentStreamParsesTextMarkedContentAndGraphicsOperators()
+    {
+        var data = Encoding.ASCII.GetBytes(
+            "/Span BMC /Span << /MCID 1 >> BDC BT /F1 12 Tf (Hello) Tj ET EMC 10 20 m 30 40 l S");
+        var stream = new CosStream(
+            new CosDictionary(),
+            data);
+        var content = new PdfContentStream(stream);
+        Assert.Contains("Tj", Encoding.ASCII.GetString(content.GetDecodedData()));
+        var operators = content.GetOperators();
+
+        Assert.Contains(operators, operatorData => operatorData.Name == "BMC");
+        Assert.Contains(operators, operatorData => operatorData.Name == "BDC");
+        Assert.Contains(operators, operatorData => operatorData.Name == "BT");
+        Assert.Contains(operators, operatorData => operatorData.Name == "Tf");
+        Assert.Contains(operators, operatorData => operatorData.Name == "Tj");
+        Assert.Contains(operators, operatorData => operatorData.Name == "ET");
+        Assert.Contains(operators, operatorData => operatorData.Name == "EMC");
+        Assert.Contains(operators, operatorData => operatorData.Name == "m");
+        Assert.Contains(operators, operatorData => operatorData.Name == "l");
+        Assert.Contains(operators, operatorData => operatorData.Name == "S");
+    }
+
+    [Fact]
     public void CosStreamUsesDirectLength()
     {
         var bytes = Encoding.Latin1.GetBytes("<< /Length 5 >>\nstream\nhello\nendstream");
@@ -177,6 +240,49 @@ public class ParserLibraryTests
 
         Assert.Equal(expectedStreamSpacing, stream.StreamKeywordCRLFCompliant);
         Assert.Equal(expectedEndstreamSpacing, stream.EndstreamKeywordEOLCompliant);
+    }
+
+    [Fact]
+    public void DocumentReaderResolvesIndirectStreamLength()
+    {
+        var prefix = "%PDF-1.7\n";
+        var lengthObject = "2 0 obj\n5\nendobj\n";
+        var streamObject = "1 0 obj\n<< /Length 2 0 R >>\nstream\nhello\nendstream\nendobj\n";
+        var catalogObject = "3 0 obj\n<< /Type /Catalog >>\nendobj\n";
+
+        var lengthOffset = Encoding.ASCII.GetByteCount(prefix);
+        var streamOffset = lengthOffset + Encoding.ASCII.GetByteCount(lengthObject);
+        var catalogOffset = streamOffset + Encoding.ASCII.GetByteCount(streamObject);
+        var pdf = prefix + lengthObject + streamObject + catalogObject;
+        var xrefOffset = Encoding.ASCII.GetByteCount(pdf);
+        pdf += "xref\n0 4\n" +
+            "0000000000 65535 f \n" +
+            $"{streamOffset:0000000000} 00000 n \n" +
+            $"{lengthOffset:0000000000} 00000 n \n" +
+            $"{catalogOffset:0000000000} 00000 n \n" +
+            "trailer\n<< /Size 4 /Root 3 0 R >>\n" +
+            $"startxref\n{xrefOffset}\n%%EOF";
+
+        using var reader = PdfDocumentReader.Open(
+            new MemoryStream(Encoding.ASCII.GetBytes(pdf)), leaveOpen: false);
+        var indirect = Assert.IsType<CosIndirectObject>(reader.Resolve(new CosKey(1, 0)));
+        var stream = Assert.IsType<CosStream>(indirect.Value);
+
+        Assert.Equal("hello", Encoding.Latin1.GetString(stream.RawData));
+    }
+
+    [Theory]
+    [InlineData("<< /Length -1 >>stream\nx\nendstream")]
+    [InlineData("<< /Length 2147483648 >>stream\nx\nendstream")]
+    [InlineData("<< >>stream\nx\nendstream")]
+    public void CosStreamRejectsInvalidLength(string source)
+    {
+        using var bytes = new MemoryStream(Encoding.Latin1.GetBytes(source));
+        using var seekable = PdfSeekableStream.Create(bytes);
+        var parser = new PdfCosParser(seekable);
+
+        var dictionary = Assert.IsType<CosDictionary>(parser.NextValue());
+        Assert.Throws<IOException>(() => parser.ReadStream(dictionary));
     }
 
     [Fact]
@@ -237,6 +343,31 @@ public class ParserLibraryTests
     }
 
     [Fact]
+    public void XrefStreamRejectsNegativeFieldWidthsAndIndexValues()
+    {
+        var prefix = "%PDF-1.7\n";
+        var xrefHeader =
+            "5 0 obj\n<< /Type /XRef /Size 2 /Root 1 0 R /W [-1 4 2] /Index [0 2] /Length 14 >>\n";
+        var xrefOffset = Encoding.ASCII.GetByteCount(prefix);
+        var pdf = prefix + xrefHeader +
+            "stream\n" + new string((char)0, 14) + "\nendstream\nendobj\n" +
+            $"startxref\n{xrefOffset}\n%%EOF";
+
+        var exception = Assert.Throws<IOException>(() =>
+            PdfDocumentReader.Open(new MemoryStream(Encoding.Latin1.GetBytes(pdf))));
+        Assert.Contains("field width", exception.Message, StringComparison.OrdinalIgnoreCase);
+
+        xrefHeader =
+            "5 0 obj\n<< /Type /XRef /Size 2 /Root 1 0 R /W [1 4 2] /Index [0 -1] /Length 14 >>\n";
+        pdf = prefix + xrefHeader +
+            "stream\n" + new string((char)0, 14) + "\nendstream\nendobj\n" +
+            $"startxref\n{xrefOffset}\n%%EOF";
+        exception = Assert.Throws<IOException>(() =>
+            PdfDocumentReader.Open(new MemoryStream(Encoding.Latin1.GetBytes(pdf))));
+        Assert.Contains("negative", exception.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public void XrefStreamReadsEntriesAndTrailer()
     {
         var prefix = "%PDF-1.7\n";
@@ -275,6 +406,67 @@ public class ParserLibraryTests
         Assert.True(reader.Trailer.TryGetValue("Root", out var root));
         Assert.Equal(1, Assert.IsType<CosIndirectReference>(root).ObjectNumber);
 
+        var objectValue = reader.Resolve(new CosKey(1, 0));
+        var indirect = Assert.IsType<CosIndirectObject>(objectValue);
+        var dictionary = Assert.IsType<CosDictionary>(indirect.Value);
+        Assert.True(dictionary.TryGetValue("Name", out var name));
+        Assert.Equal("Example", Assert.IsType<CosName>(name).Text);
+    }
+
+    [Fact]
+    public void CompressedObjectStreamResolvesIndirectObject()
+    {
+        var prefix = "%PDF-1.7\n";
+        var objectStreamBody = "<< /Name /Example >>";
+        var objectStreamHeader = "1 0 ";
+        var objectStreamData = objectStreamHeader + objectStreamBody;
+        var objectStream =
+            "5 0 obj\n<< /Type /ObjStm /N 1 /First 4 /Length " +
+            Encoding.Latin1.GetByteCount(objectStreamData) + " >>\nstream\n" +
+            objectStreamData + "\nendstream\nendobj\n";
+        var objectStreamOffset = Encoding.ASCII.GetByteCount(prefix);
+        var xrefStreamOffset = objectStreamOffset + Encoding.ASCII.GetByteCount(objectStream);
+        var xrefHeader =
+            "6 0 obj\n<< /Type /XRef /Size 7 /Root 1 0 R /W [1 4 2] " +
+            "/Index [0 2 5 2] /Length 28 >>\n";
+
+        var raw = new byte[28];
+        raw[0] = 0;
+        raw[5] = 255;
+        raw[6] = 255;
+        raw[7] = 2;
+        raw[8] = 0;
+        raw[9] = 0;
+        raw[10] = 0;
+        raw[11] = 5;
+        raw[12] = 0;
+        raw[13] = 0;
+        raw[14] = 1;
+        raw[15] = (byte)(objectStreamOffset >> 24);
+        raw[16] = (byte)(objectStreamOffset >> 16);
+        raw[17] = (byte)(objectStreamOffset >> 8);
+        raw[18] = (byte)objectStreamOffset;
+        raw[19] = 0;
+        raw[20] = 0;
+        raw[21] = 1;
+        raw[22] = (byte)(xrefStreamOffset >> 24);
+        raw[23] = (byte)(xrefStreamOffset >> 16);
+        raw[24] = (byte)(xrefStreamOffset >> 8);
+        raw[25] = (byte)xrefStreamOffset;
+        raw[26] = 0;
+        raw[27] = 0;
+
+        var pdf = prefix + objectStream +
+            xrefHeader + "stream\n" + Encoding.Latin1.GetString(raw) +
+            "\nendstream\nendobj\n" +
+            $"startxref\n{xrefStreamOffset}\n%%EOF";
+
+        using var reader = PdfDocumentReader.Open(
+            new MemoryStream(Encoding.Latin1.GetBytes(pdf)), leaveOpen: false);
+
+        var streamValue = reader.Resolve(new CosKey(5, 0));
+        var streamIndirect = Assert.IsType<CosIndirectObject>(streamValue);
+        Assert.IsType<CosStream>(streamIndirect.Value);
         var objectValue = reader.Resolve(new CosKey(1, 0));
         var indirect = Assert.IsType<CosIndirectObject>(objectValue);
         var dictionary = Assert.IsType<CosDictionary>(indirect.Value);
@@ -324,6 +516,54 @@ public class ParserLibraryTests
         Assert.True(((CosDictionary)newObject.Value).TryGetValue("Name", out var newName));
         Assert.Equal("Old", Assert.IsType<CosName>(oldName).Text);
         Assert.Equal("New", Assert.IsType<CosName>(newName).Text);
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void StandardSecurityRejectsUnsupportedPasswordData(int revision)
+    {
+        var encryption = new CosDictionary();
+        encryption.Set("Filter", new CosName("Standard"u8.ToArray()));
+        encryption.Set("R", new CosInteger(revision));
+        encryption.Set("V", new CosInteger(revision == 2 ? 1 : 2));
+        encryption.Set("O", new CosString(new byte[32], false, true, 0));
+        encryption.Set("U", new CosString(new byte[32], false, true, 0));
+        encryption.Set("P", new CosInteger(-4));
+        if (revision != 2)
+            encryption.Set("Length", new CosInteger(128));
+
+        var id = new CosArray();
+        id.Add(new CosString(new byte[16], false, true, 0));
+
+        Assert.Throws<InvalidDataException>(() =>
+            StandardPdfSecurityHandler.Authenticate(encryption, id, "wrong-password"));
+    }
+
+    [Theory]
+    [InlineData("<< /Encrypt << /Filter /Standard >> /Root 1 0 R >>", true)]
+    [InlineData("<< /Encrypt null /Root 1 0 R >>", true)]
+    [InlineData("<< /Encrypt 12 0 R /Root 1 0 R >>", true)]
+    [InlineData("<< /Root 1 0 R >>", false)]
+    public void EncryptionStateIsExplicit(string trailer, bool encrypted)
+    {
+        var prefix = "%PDF-1.7\n";
+        var catalog = "1 0 obj\n<< /Type /Catalog >>\nendobj\n";
+        var pdf = prefix + catalog;
+        var xrefOffset = Encoding.ASCII.GetByteCount(pdf);
+        pdf += "xref\n0 2\n" +
+            "0000000000 65535 f \n" +
+            $"{Encoding.ASCII.GetByteCount(prefix):0000000000} 00000 n \n" +
+            $"trailer\n{trailer}\n" +
+            $"startxref\n{xrefOffset}\n%%EOF";
+
+        using var reader = PdfDocumentReader.Open(
+            new MemoryStream(Encoding.ASCII.GetBytes(pdf)), leaveOpen: false);
+        Assert.Equal(encrypted, reader.IsEncrypted);
+        Assert.Equal(!encrypted, string.IsNullOrEmpty(reader.EncryptionError));
+        if (encrypted)
+            Assert.False(string.IsNullOrEmpty(reader.EncryptionError));
     }
 
     [Fact]
@@ -590,6 +830,28 @@ public class ParserLibraryTests
 
         var parsed = new TrueTypeFontInfo(font);
         Assert.Equal(0x41, parsed.CharacterToGlyph[0x41]);
+    }
+
+    private static byte[] Rc4ForTest(byte[] data, byte[] key)
+    {
+        var s = Enumerable.Range(0, 256).Select(value => (byte)value).ToArray();
+        var j = 0;
+        for (var i = 0; i < 256; i++)
+        {
+            j = (j + s[i] + key[i % key.Length]) & 0xff;
+            (s[i], s[j]) = (s[j], s[i]);
+        }
+        j = 0;
+        var iIndex = 0;
+        var output = new byte[data.Length];
+        for (var index = 0; index < data.Length; index++)
+        {
+            iIndex = (iIndex + 1) & 0xff;
+            j = (j + s[iIndex]) & 0xff;
+            (s[iIndex], s[j]) = (s[j], s[iIndex]);
+            output[index] = (byte)(data[index] ^ s[(s[iIndex] + s[j]) & 0xff]);
+        }
+        return output;
     }
 
     private static void WriteUInt16(byte[] data, int offset, int value)

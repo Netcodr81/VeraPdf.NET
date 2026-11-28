@@ -9,6 +9,40 @@ public class XmpPacketTests
     private const string Xmp = "http://ns.adobe.com/xap/1.0/";
 
     [Fact]
+    public void Phase2RepresentativePacketsRoundTripAndMalformedInputsFail()
+    {
+        var lines = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "phase2-xmp-reference.tsv"));
+        var packets = lines.Where(line => line.StartsWith("packet\t", StringComparison.Ordinal)).ToArray();
+        var roundTrips = lines.Where(line => line.StartsWith("roundtrip\t", StringComparison.Ordinal)).ToArray();
+        var malformed = lines.Where(line => line.Contains("\terror", StringComparison.Ordinal)).ToArray();
+
+        var packetFields = packets.Single().Split('\t');
+        using var packetStream = new MemoryStream(Encoding.UTF8.GetBytes(packetFields[1]));
+        var packet = XmpPacket.Parse(packetStream);
+        Assert.Equal(packetFields[2], packet.About);
+        Assert.Equal("Title", packet.GetProperty("http://purl.org/dc/elements/1.1/", "title")!.Value);
+        Assert.Equal("2024-02-29T12:30:45Z",
+            packet.GetProperty(Xmp, "CreateDate")!.Value);
+
+        var roundTripFields = roundTrips.Single().Split('\t');
+        using var roundTripInput = new MemoryStream(Encoding.UTF8.GetBytes(roundTripFields[1]));
+        var source = XmpPacket.Parse(roundTripInput);
+        using var roundTripOutput = new MemoryStream();
+        XmpPacketWriter.Write(source, roundTripOutput);
+        roundTripOutput.Position = 0;
+        var copy = XmpPacket.Parse(roundTripOutput);
+        Assert.Equal(source.About, copy.About);
+        Assert.Equal(source.Properties.Count, copy.Properties.Count);
+
+        foreach (var line in malformed)
+        {
+            var fields = line.Split('\t');
+            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(fields[1]));
+            Assert.ThrowsAny<Exception>(() => XmpPacket.Parse(stream));
+        }
+    }
+
+    [Fact]
     public void ReadsUnnormalizedValuesFromJavaReferencePacket()
     {
         var lines = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "xmp-packet-reference.tsv"));

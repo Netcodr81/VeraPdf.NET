@@ -1,0 +1,11 @@
+id	category	expected	provenance	fixture
+pdfa-minimal-success	PDFA	valid	native-generated	Minimal PDF with header, trailer and one page
+pdfa-minimal-failure	PDFA	failed	native-generated	Header or trailer violation
+pdfua-minimal-success	PDFUA	unknown	native-generated	Structure and identification not fully modeled
+pdfua-minimal-failure	PDFUA	failed	native-generated	Unsupported structure object rule
+xmp-roundtrip-success	XMP	valid	phase2-xmp-reference.tsv	Representative bag/structure packet
+xmp-malformed-failure	XMP	failed	phase2-xmp-reference.tsv	Missing description or malformed control
+encrypted-encrypted-failure	SECURITY	failed	native-parser-fixture	Encrypt Standard dictionary
+encrypted-malformed-failure	SECURITY	failed	native-parser-fixture	Null or unresolved Encrypt
+structure-document-success	PDFUA	passed	native-generated	Document/P structure elements
+structure-table-review	PDFUA	unknown	native-generated	Table headers requiring unresolved semantics

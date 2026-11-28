@@ -6,6 +6,7 @@ namespace VeraPdf.Parser.Parser;
 public sealed class PdfCosParser
 {
     private readonly PdfLexer _lexer;
+    private readonly Func<CosValue, CosValue?>? _resolveReference;
     private readonly Queue<CosValue> _queuedValues = new();
     private readonly Queue<long> _integers = new();
 
@@ -15,8 +16,19 @@ public sealed class PdfCosParser
     }
 
     public PdfCosParser(PdfLexer lexer)
+        : this(lexer, null)
+    {
+    }
+
+    public PdfCosParser(PdfSeekableStream source, Func<CosValue, CosValue?> resolveReference)
+        : this(new PdfLexer(source), resolveReference)
+    {
+    }
+
+    public PdfCosParser(PdfLexer lexer, Func<CosValue, CosValue?>? resolveReference)
     {
         _lexer = lexer ?? throw new ArgumentNullException(nameof(lexer));
+        _resolveReference = resolveReference;
     }
 
     public PdfLexer Lexer => _lexer;
@@ -135,14 +147,38 @@ public sealed class PdfCosParser
     {
         ArgumentNullException.ThrowIfNull(dictionary);
 
-        if (!dictionary.TryGetValue("Length", out var lengthValue) ||
-            lengthValue is not CosInteger length)
+        if (!dictionary.TryGetValue("Length", out var lengthValue))
         {
-            throw new IOException("A PDF stream with no direct /Length is not supported in Phase 2.");
+            throw new IOException("A PDF stream has no /Length entry.");
         }
 
         var streamKeywordCompliant = SkipOneEndOfLine();
-        var data = new byte[length.Value];
+        var dataOffset = _lexer.Source.Offset;
+
+        var resolvedLength = lengthValue;
+        if (_resolveReference is not null)
+        {
+            resolvedLength = _resolveReference(lengthValue) ?? new CosNull();
+        }
+        if (resolvedLength is CosIndirectObject indirectLength)
+        {
+            resolvedLength = indirectLength.Value;
+        }
+        if (resolvedLength is not CosInteger length)
+        {
+            throw new IOException("A PDF stream /Length must resolve to an integer.");
+        }
+        if (length.Value < 0 || length.Value > int.MaxValue)
+        {
+            throw new IOException("A PDF stream /Length is negative or too large.");
+        }
+        if (length.Value > _lexer.Source.StreamLength - dataOffset)
+        {
+            throw new IOException("A PDF stream /Length exceeds the remaining PDF bytes.");
+        }
+
+        _lexer.Source.Seek(dataOffset);
+        var data = new byte[checked((int)length.Value)];
         var read = 0;
         while (read < data.Length)
         {

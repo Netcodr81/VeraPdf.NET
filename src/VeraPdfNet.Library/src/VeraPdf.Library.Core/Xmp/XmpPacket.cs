@@ -82,6 +82,18 @@ public sealed class XmpPacket
         return properties.GetValueOrDefault(XName.Get(localName, namespaceUri));
     }
 
+    internal XmpPacket WithPropertyNode(string namespaceUri, string localName, XmpNode node)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(namespaceUri);
+        ArgumentException.ThrowIfNullOrEmpty(localName);
+        ArgumentNullException.ThrowIfNull(node);
+        var copy = new Dictionary<XName, XmpNode>(properties)
+        {
+            [XName.Get(localName, namespaceUri)] = node
+        };
+        return new XmpPacket(About, copy, PacketHeader);
+    }
+
     /// <summary>
     /// Finds a node by an expanded XMP path, resolving registered aliases against this raw tree.
     /// A missing node returns null; this read-only operation never creates alias targets.

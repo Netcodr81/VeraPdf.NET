@@ -22,6 +22,12 @@
                       LogicalName="org.verapdf.release.%(Filename)%(Extension)" />
     <None Include="..\..\README.md" Pack="true" PackagePath="/" />
     <None Include="..\..\docs\port-status.md" Pack="true" PackagePath="docs\" />
+    <None Include="..\..\docs\port-phases.md" Pack="true" PackagePath="docs\" />
+    <None Include="..\..\docs\port-inventory.md" Pack="true" PackagePath="docs\" />
+    <None Include="..\..\docs\compatibility-baseline.md" Pack="true" PackagePath="docs\" />
+    <None Include="..\..\docs\port-resume.md" Pack="true" PackagePath="docs\" />
+    <None Include="..\..\docs\full-port-plan.md" Pack="true" PackagePath="docs\" />
+    <None Include="..\..\docs\veraPDF-repository-port-plan.md" Pack="true" PackagePath="docs\" />
     <None Include="..\..\THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="/" />
     <None Include="..\..\licenses\LICENSE.GPL" Pack="true" PackagePath="/" />
     <None Include="..\..\licenses\LICENSE.MPL" Pack="true" PackagePath="/" />

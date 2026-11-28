@@ -1,0 +1,78 @@
+# VeraPdf Library Integration .NET Port Inventory
+
+## Reference baseline
+
+- Reference snapshot: `1190d874f084864fd23dc145fc44e55e36b20c52`
+- Reference Java inventory: 299 `core` files, 52 `xmp-core` files, 15 bundled
+  profile XML files, and additional XML, schema, properties and stylesheet resources.
+- Additional integration modules identified by the reference inventory:
+  312 validation-model, 26 feature-reporting, 10 metadata-fixer and 102
+  WCAG-validation Java files.
+- These counts are source-classification evidence, not a completion percentage.
+- The Java tree is not a build or runtime dependency. It remains a behavior
+  reference only.
+
+## Inventory and status
+
+Status values:
+
+- **Complete**: native implementation and focused tests cover the declared API behavior.
+- **Partial**: useful implementation exists with explicit reference gaps.
+- **Missing**: no implementation exists yet.
+- **Intentionally different**: behavior is not part of the port or differs by
+  platform or licensing constraints.
+
+| Area | Status | .NET scope and evidence | Remaining dependency |
+|---|---|---|---|
+| Exceptions and core values | Complete | Core exception hierarchy, semantic versions, directories and registries are ported for the declared Phase 3 scope. | Remaining reference factories and exception mappings need later compatibility inventory. |
+| Components and audit | Complete | Component details, audit duration and XML adapters are represented with lifecycle contracts and tests. | Broader component lifecycle integrations remain future validation work. |
+| Logging and output | Partial | Formatters, filters, temporary log handler and file-output mapper strategies are ported. | Java logging configuration, rotation and platform configuration. |
+| Release metadata | Complete | Immutable details, registry lookup, basic properties and XML serialization are ported for the declared scope. | Java properties escaping, continuations and exact date formatting. |
+| XML serialization | Complete | Typed and collection XML string/file/stream and basic XSD operations exist for the declared scope. | Automatic polymorphic collection discovery and broader serialization behavior. |
+| Bundled profiles | Complete | All 15 profile XML resources load and represented fields read/write/round-trip. | XML-Schema validation and unknown XML retention are not preserved. |
+| Validation results/configuration | Complete | Result, assertion, progress and configuration data contracts exist for the Phase 3 scope. | Rule execution and real validator integration. |
+| COS model adapters | Partial | Name, bool, null, number, string, array, dictionary, indirect, stream and metadata/XMP adapters exist. | Remaining COS/document/model adapters and malformed lifecycle semantics. |
+| PDF document model | Partial | Native document, catalog, page, resources, content stream, inline image, annotation, link/destination, output intent, font, simple-font, encryption and structure-root adapters are implemented. | Images, XObjects, structure traversal, specialized fonts/annotations and malformed lifecycle semantics. |
+| XMP core | Partial | Registry, paths, dates, scalar conversion, limited RDF packet read/write, lookup, iteration and mutations are ported. | Full RDF normalization, remaining serializers, profile-aware gaps and differential corpus. |
+| XMP extension schemas | Partial | Common property, scalar, structure and choice validation is ported. | Profile-specific/choice behavior and remaining predefined structured types. |
+| Rule engine | Partial | A native safe expression evaluator executes supported booleans, values, arithmetic, ternary and regex-test expressions. | Full JavaScript/Rhino expression compatibility and all reference-rule coverage. |
+| Validation processing | Partial | Real PDFs execute supported Cos/PD profile contexts and return assertions/results. | Complete profile selection, model traversal, corpus parity and all reference rules. |
+| Features | Partial | Native document/page/catalog/font/annotation feature extraction and XML output are implemented. | Remaining 26-file reference feature modules and report formats. |
+| Metadata repair | Partial | Native XMP packet repair, missing-packet creation and stream output are implemented. | In-place PDF stream replacement, ownership and the remaining fixer module behavior. |
+| Processing and policy | Partial | Native single-file/directory/batch processing, policy decisions, plugin hooks and XML/JSON reports exist. | Reference policy behavior, XSLT/report transformations and complete upstream processing formats. |
+| PDF/UA and WCAG | Partial | PDF/UA-1, PDF/UA-2 and WTPDF profiles are bundled and inspectable; bounded common model execution remains available. | PDF/UA/WCAG rule execution, structure semantics and 102-file WCAG module scope are not complete. |
+| External XML transforms | Missing | Basic XML serialization only. | XSLT/report dependencies and native deployment decision. |
+
+## Dependencies and licensing
+
+| Dependency/resource | Kind | Runtime status | License or implication |
+|---|---|---|---|
+| `VeraPdf.Model.Core` | Project reference | Required | GPL-3.0-or-later or MPL-2.0 |
+| `VeraPdf.Parser.Core` | Project reference | Required | GPL-3.0-or-later or MPL-2.0 |
+| 15 embedded profile XML files | Embedded resources | Required | GPL-3.0-or-later or MPL-2.0 |
+| XMP implementations | Local .NET source | Required | BSD-3-Clause |
+| License texts and notices | Package resources | Required for redistribution | GPL/MPL/BSD texts included |
+| Java runtime, Java source tree, Maven | Reference tooling | **Not used** | No Java runtime/build dependency |
+| xUnit/Microsoft.Test.Sdk/runner | Test dependencies | Test only | Do not ship as runtime dependencies |
+| Coverlet | Test dependency, if enabled | Test only | Do not ship as runtime dependency |
+| Rhino | Upstream rule dependency | Not ported | Licensing and .NET alternative are unresolved |
+
+## Reference fixtures
+
+The static TSV fixtures under `tests\reference` cover XMP registry mappings,
+paths, dates, UTC conversion, scalar conversion, packet parsing, lookup,
+arrays, typed properties, field/qualifier behavior, iteration, discovery,
+control-character recovery, stream recovery and localized text. Tests copy the
+fixtures beside the test assembly and do not require Java or the Java source tree.
+
+Boundary coverage in the existing suite includes malformed or truncated paths,
+partial and invalid dates, scalar limits, RDF node-identifier conflicts,
+unsupported packet forms, stream filters, missing indirect references,
+array bounds and invalid localized text structures.
+
+## Phase gates and next work
+
+Phase 1 is complete because this inventory, the embedded-resource baseline,
+dependency classification and reproducible test command now identify the areas
+and dependencies that remain. No fixture inventory or source count is itself
+treated as evidence of feature completion.

@@ -290,10 +290,136 @@ public class CosDictionaryModelAdapterTests
     [InlineData("ExposureMode", "2", true)]
     [InlineData("ExposureMode", "3", null)]
     [InlineData("ExposureMode", "x", false)]
+    [InlineData("WhiteBalance", "0", true)]
+    [InlineData("WhiteBalance", "1", true)]
+    [InlineData("WhiteBalance", "2", null)]
+    [InlineData("WhiteBalance", "01", null)]
+    [InlineData("WhiteBalance", "x", false)]
+    [InlineData("SceneCaptureType", "0", true)]
+    [InlineData("SceneCaptureType", "1", true)]
+    [InlineData("SceneCaptureType", "2", true)]
+    [InlineData("SceneCaptureType", "3", true)]
+    [InlineData("SceneCaptureType", "4", null)]
+    [InlineData("SceneCaptureType", "-1", null)]
+    [InlineData("SceneCaptureType", "x", false)]
+    [InlineData("GainControl", "0", true)]
+    [InlineData("GainControl", "1", true)]
+    [InlineData("GainControl", "2", true)]
+    [InlineData("GainControl", "3", true)]
+    [InlineData("GainControl", "4", true)]
+    [InlineData("GainControl", "5", null)]
+    [InlineData("GainControl", "x", false)]
+    [InlineData("Contrast", "0", true)]
+    [InlineData("Contrast", "1", true)]
+    [InlineData("Contrast", "2", true)]
+    [InlineData("Contrast", "3", null)]
+    [InlineData("Contrast", "x", false)]
+    [InlineData("Contrast", "<rdf:Seq><rdf:li>1</rdf:li></rdf:Seq>", false)]
+    [InlineData("Saturation", "0", true)]
+    [InlineData("Saturation", "1", true)]
+    [InlineData("Saturation", "2", true)]
+    [InlineData("Saturation", "3", null)]
+    [InlineData("Saturation", "x", false)]
+    [InlineData("Sharpness", "0", true)]
+    [InlineData("Sharpness", "1", true)]
+    [InlineData("Sharpness", "2", true)]
+    [InlineData("Sharpness", "-1", null)]
+    [InlineData("Sharpness", "x", false)]
+    [InlineData("SubjectDistanceRange", "0", true)]
+    [InlineData("SubjectDistanceRange", "1", true)]
+    [InlineData("SubjectDistanceRange", "2", true)]
+    [InlineData("SubjectDistanceRange", "3", true)]
+    [InlineData("SubjectDistanceRange", "4", null)]
+    [InlineData("SubjectDistanceRange", "x", false)]
+    [InlineData("GPSAltitudeRef", "0", true)]
+    [InlineData("GPSAltitudeRef", "1", true)]
+    [InlineData("GPSAltitudeRef", "2", null)]
+    [InlineData("GPSAltitudeRef", "01", null)]
+    [InlineData("GPSAltitudeRef", "x", false)]
+    [InlineData("GPSAltitudeRef", "<rdf:Seq><rdf:li>0</rdf:li></rdf:Seq>", false)]
+    [InlineData("GPSDifferential", "0", true)]
+    [InlineData("GPSDifferential", "1", true)]
+    [InlineData("GPSDifferential", "2", null)]
+    [InlineData("GPSDifferential", "x", false)]
+    [InlineData("GPSDifferential", "<rdf:Seq><rdf:li>1</rdf:li></rdf:Seq>", false)]
+    [InlineData("ColorSpace", "1", true)]
+    [InlineData("ColorSpace", "-32786", null)]
+    [InlineData("ColorSpace", "65535", null)]
+    [InlineData("ColorSpace", "2", null)]
+    [InlineData("ColorSpace", "x", false)]
+    [InlineData("LightSource", "0", true)]
+    [InlineData("LightSource", "1", true)]
+    [InlineData("LightSource", "2", true)]
+    [InlineData("LightSource", "3", true)]
+    [InlineData("LightSource", "17", true)]
+    [InlineData("LightSource", "18", true)]
+    [InlineData("LightSource", "19", true)]
+    [InlineData("LightSource", "20", true)]
+    [InlineData("LightSource", "21", true)]
+    [InlineData("LightSource", "22", true)]
+    [InlineData("LightSource", "255", true)]
+    [InlineData("LightSource", "4", null)]
+    [InlineData("LightSource", "9", null)]
+    [InlineData("LightSource", "15", null)]
+    [InlineData("LightSource", "23", null)]
+    [InlineData("LightSource", "24", null)]
+    [InlineData("LightSource", "16", null)]
+    [InlineData("LightSource", "x", false)]
+    [InlineData("LightSource", "<rdf:Bag><rdf:li>0</rdf:li></rdf:Bag>", false)]
     public void PreservesClosedChoiceUncertaintyForExifIntegerPropertiesPartTwo(
         string propertyName,
         string value,
         bool? expected)
+        => AssertExifChoice(propertyName, value, "integer", expected);
+
+    [Theory]
+    [InlineData("GPSStatus", "A", true)]
+    [InlineData("GPSStatus", "V", true)]
+    [InlineData("GPSStatus", "a", null)]
+    [InlineData("GPSSpeedRef", "K", true)]
+    [InlineData("GPSSpeedRef", "M", true)]
+    [InlineData("GPSSpeedRef", "N", true)]
+    [InlineData("GPSSpeedRef", "T", null)]
+    [InlineData("GPSTrackRef", "T", true)]
+    [InlineData("GPSTrackRef", "M", true)]
+    [InlineData("GPSTrackRef", "K", null)]
+    [InlineData("GPSImgDirectionRef", "T", true)]
+    [InlineData("GPSImgDirectionRef", "M", true)]
+    [InlineData("GPSImgDirectionRef", "", null)]
+    [InlineData("GPSDestBearingRef", "T", true)]
+    [InlineData("GPSDestBearingRef", "M", true)]
+    [InlineData("GPSDestBearingRef", "A", null)]
+    [InlineData("GPSDestDistanceRef", "K", true)]
+    [InlineData("GPSDestDistanceRef", "M", true)]
+    [InlineData("GPSDestDistanceRef", "N", true)]
+    [InlineData("GPSDestDistanceRef", "V", null)]
+    [InlineData("GPSStatus", "<rdf:Seq><rdf:li>A</rdf:li></rdf:Seq>", false)]
+    [InlineData("ExifVersion", "0210", true)]
+    [InlineData("ExifVersion", "0230", null)]
+    [InlineData("ExifVersion", "", null)]
+    [InlineData("ExifVersion", "<rdf:Seq><rdf:li>0210</rdf:li></rdf:Seq>", false)]
+    [InlineData("FlashpixVersion", "0100", true)]
+    [InlineData("FlashpixVersion", "0101", null)]
+    [InlineData("FlashpixVersion", "", null)]
+    [InlineData("FlashpixVersion", "<rdf:Bag><rdf:li>0100</rdf:li></rdf:Bag>", false)]
+    public void PreservesClosedChoiceUncertaintyForExifGpsTextProperties(
+        string propertyName,
+        string value,
+        bool? expected)
+        => AssertExifChoice(propertyName, value, "text", expected);
+
+    [Theory]
+    [InlineData("2", true)]
+    [InlineData("3", true)]
+    [InlineData("1", null)]
+    [InlineData("02", null)]
+    [InlineData("x", null)]
+    [InlineData("", null)]
+    [InlineData("<rdf:Seq><rdf:li>2</rdf:li></rdf:Seq>", false)]
+    public void ValidatesExifGpsMeasureModeWithoutFlavour(string value, bool? expected)
+        => AssertExifChoice("GPSMeasureMode", value, null, expected);
+
+    private static void AssertExifChoice(string propertyName, string value, string? type, bool? expected)
     {
         const string xmpPrefix =
             "<?xpacket begin=\"\uFEFF\"?><rdf:RDF " +
@@ -318,7 +444,214 @@ public class CosDictionaryModelAdapterTests
         var property = Assert.IsAssignableFrom<IXMPProperty>(
             Assert.Single(package.GetLinkedObjects("Properties")));
 
-        Assert.Equal("integer", property.GetpredefinedType());
+        Assert.Equal(type, property.GetpredefinedType());
+        Assert.Equal(expected, property.GetisValueTypeCorrect());
+    }
+
+    [Theory]
+    [InlineData("WhiteBalance", "As Shot", "text", true)]
+    [InlineData("WhiteBalance", "Auto", "text", true)]
+    [InlineData("WhiteBalance", "Daylight", "text", true)]
+    [InlineData("WhiteBalance", "Cloudy", "text", true)]
+    [InlineData("WhiteBalance", "Shade", "text", true)]
+    [InlineData("WhiteBalance", "Tungsten", "text", true)]
+    [InlineData("WhiteBalance", "Fluorescent", "text", true)]
+    [InlineData("WhiteBalance", "Flash", "text", true)]
+    [InlineData("WhiteBalance", "Custom", "text", true)]
+    [InlineData("WhiteBalance", "auto", "text", null)]
+    [InlineData("WhiteBalance", "<rdf:Seq><rdf:li>Auto</rdf:li></rdf:Seq>", "text", false)]
+    [InlineData("ToneCurve", "<rdf:Seq><rdf:li>(0, 0)</rdf:li><rdf:li>(+255, -2)</rdf:li></rdf:Seq>", "seq text", true)]
+    [InlineData("ToneCurve", "<rdf:Seq/>", "seq text", true)]
+    [InlineData("ToneCurve", "<rdf:Seq><rdf:li>(1,2)</rdf:li></rdf:Seq>", "seq text", null)]
+    [InlineData("ToneCurve", "<rdf:Seq><rdf:li>(&#x661;, 2)</rdf:li></rdf:Seq>", "seq text", null)]
+    [InlineData("ToneCurve", "<rdf:Bag><rdf:li>(0, 0)</rdf:li></rdf:Bag>", "seq text", false)]
+    [InlineData("ToneCurve", "<rdf:Seq><rdf:li><rdf:Bag/></rdf:li></rdf:Seq>", "seq text", false)]
+    [InlineData("ToneCurve", "(0, 0)", "seq text", false)]
+    public void ValidatesCameraRawChoices(string propertyName, string value, string type, bool? expected)
+    {
+        const string prefix =
+            "<?xpacket begin=\"\uFEFF\"?><rdf:RDF " +
+            "xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">" +
+            "<rdf:Description xmlns:crs=\"http://ns.adobe.com/camera-raw-settings/1.0/\">";
+        const string suffix = "</rdf:Description></rdf:RDF><?xpacket end=\"w\"?>";
+        var metadataDictionary = new CosDictionary();
+        metadataDictionary.Set("Type", new CosName("Metadata"u8.ToArray()));
+        metadataDictionary.Set("Subtype", new CosName("XML"u8.ToArray()));
+        var stream = new CosStream(metadataDictionary,
+            System.Text.Encoding.UTF8.GetBytes(prefix + $"<crs:{propertyName}>{value}</crs:{propertyName}>" + suffix));
+        var dictionary = new CosDictionary();
+        dictionary.Set("Type", new CosName("Page"u8.ToArray()));
+        dictionary.Set("Metadata", stream);
+        var metadata = Assert.IsAssignableFrom<IPDMetadata>(
+            Assert.Single(CosDictionaryModelAdapter.FromParserValue(dictionary).GetLinkedObjects("metadata")));
+        var package = Assert.IsAssignableFrom<IXMPPackage>(Assert.Single(metadata.GetLinkedObjects("XMPPackage")));
+        var property = Assert.IsAssignableFrom<IXMPProperty>(Assert.Single(package.GetLinkedObjects("Properties")));
+
+        Assert.Equal(type, property.GetpredefinedType());
+        Assert.Equal(expected, property.GetisValueTypeCorrect());
+    }
+
+    [Theory]
+    [InlineData("videoPixelDepth", "8Int", true)]
+    [InlineData("videoPixelDepth", "16Int", true)]
+    [InlineData("videoPixelDepth", "32Int", true)]
+    [InlineData("videoPixelDepth", "32Float", true)]
+    [InlineData("videoPixelDepth", "8int", null)]
+    [InlineData("videoColorSpace", "sRGB", true)]
+    [InlineData("videoColorSpace", "CCIR-601", true)]
+    [InlineData("videoColorSpace", "CCIR-709", true)]
+    [InlineData("videoColorSpace", "RGB", null)]
+    [InlineData("videoAlphaMode", "straight", true)]
+    [InlineData("videoAlphaMode", "pre-multiplied", true)]
+    [InlineData("videoAlphaMode", "premultiplied", null)]
+    [InlineData("videoFieldOrder", "Upper", true)]
+    [InlineData("videoFieldOrder", "Lower", true)]
+    [InlineData("videoFieldOrder", "Progressive", true)]
+    [InlineData("videoFieldOrder", "", null)]
+    [InlineData("videoFieldOrder", "<rdf:Seq><rdf:li>Upper</rdf:li></rdf:Seq>", false)]
+    [InlineData("pullDown", "WSSW", true)]
+    [InlineData("pullDown", "SSWWW", true)]
+    [InlineData("pullDown", "SWWWS", true)]
+    [InlineData("pullDown", "WWWSS", true)]
+    [InlineData("pullDown", "WWSSW", true)]
+    [InlineData("pullDown", "WSSW_24p", true)]
+    [InlineData("pullDown", "SSWWW_24p", true)]
+    [InlineData("pullDown", "SWWWS_24p", true)]
+    [InlineData("pullDown", "WWWSS_24p", true)]
+    [InlineData("pullDown", "WWSSW_24p", true)]
+    [InlineData("pullDown", "WSSWW", null)]
+    [InlineData("pullDown", "SSWWW_24P", null)]
+    [InlineData("pullDown", "<rdf:Seq><rdf:li>WSSW</rdf:li></rdf:Seq>", false)]
+    [InlineData("audioSampleType", "8Int", true)]
+    [InlineData("audioSampleType", "16Int", true)]
+    [InlineData("audioSampleType", "32Int", true)]
+    [InlineData("audioSampleType", "32Float", true)]
+    [InlineData("audioSampleType", "64Float", null)]
+    [InlineData("audioChannelType", "Mono", true)]
+    [InlineData("audioChannelType", "Stereo", true)]
+    [InlineData("audioChannelType", "5.1", true)]
+    [InlineData("audioChannelType", "7.1", true)]
+    [InlineData("audioChannelType", "5x1", null)]
+    [InlineData("audioChannelType", "<rdf:Bag><rdf:li>Mono</rdf:li></rdf:Bag>", false)]
+    [InlineData("key", "A", true)]
+    [InlineData("key", "A#", true)]
+    [InlineData("key", "B", true)]
+    [InlineData("key", "C", true)]
+    [InlineData("key", "C#", true)]
+    [InlineData("key", "D", true)]
+    [InlineData("key", "D#", true)]
+    [InlineData("key", "E", true)]
+    [InlineData("key", "F", true)]
+    [InlineData("key", "F#", true)]
+    [InlineData("key", "G", true)]
+    [InlineData("key", "G#", true)]
+    [InlineData("key", "B#", null)]
+    [InlineData("key", "a", null)]
+    [InlineData("stretchMode", "Fixed length", true)]
+    [InlineData("stretchMode", "Time-Scale", true)]
+    [InlineData("stretchMode", "Resample", true)]
+    [InlineData("stretchMode", "Beat Splice", true)]
+    [InlineData("stretchMode", "Hybrid", true)]
+    [InlineData("stretchMode", "Fixed Length", null)]
+    [InlineData("timeSignature", "2/4", true)]
+    [InlineData("timeSignature", "3/4", true)]
+    [InlineData("timeSignature", "4/4", true)]
+    [InlineData("timeSignature", "5/4", true)]
+    [InlineData("timeSignature", "7/4", true)]
+    [InlineData("timeSignature", "6/8", true)]
+    [InlineData("timeSignature", "9/8", true)]
+    [InlineData("timeSignature", "12/8", true)]
+    [InlineData("timeSignature", "other", true)]
+    [InlineData("timeSignature", "6/4", null)]
+    [InlineData("scaleType", "Major", true)]
+    [InlineData("scaleType", "Minor", true)]
+    [InlineData("scaleType", "Both", true)]
+    [InlineData("scaleType", "Neither", true)]
+    [InlineData("scaleType", "major", null)]
+    [InlineData("key", "<rdf:Seq><rdf:li>C</rdf:li></rdf:Seq>", false)]
+    public void ValidatesDynamicMediaVideoChoices(string propertyName, string value, bool? expected)
+    {
+        const string prefix =
+            "<?xpacket begin=\"\uFEFF\"?><rdf:RDF " +
+            "xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">" +
+            "<rdf:Description xmlns:xmpDM=\"http://ns.adobe.com/xmp/1.0/DynamicMedia/\">";
+        const string suffix = "</rdf:Description></rdf:RDF><?xpacket end=\"w\"?>";
+        var metadataDictionary = new CosDictionary();
+        metadataDictionary.Set("Type", new CosName("Metadata"u8.ToArray()));
+        metadataDictionary.Set("Subtype", new CosName("XML"u8.ToArray()));
+        var stream = new CosStream(metadataDictionary,
+            System.Text.Encoding.UTF8.GetBytes(prefix + $"<xmpDM:{propertyName}>{value}</xmpDM:{propertyName}>" + suffix));
+        var dictionary = new CosDictionary();
+        dictionary.Set("Type", new CosName("Page"u8.ToArray()));
+        dictionary.Set("Metadata", stream);
+        var metadata = Assert.IsAssignableFrom<IPDMetadata>(
+            Assert.Single(CosDictionaryModelAdapter.FromParserValue(dictionary).GetLinkedObjects("metadata")));
+        var package = Assert.IsAssignableFrom<IXMPPackage>(Assert.Single(metadata.GetLinkedObjects("XMPPackage")));
+        var property = Assert.IsAssignableFrom<IXMPProperty>(Assert.Single(package.GetLinkedObjects("Properties")));
+
+        Assert.Equal("text", property.GetpredefinedType());
+        Assert.Equal(expected, property.GetisValueTypeCorrect());
+    }
+
+    [Theory]
+    [InlineData("A", true)]
+    [InlineData("B", true)]
+    [InlineData("U", null)]
+    [InlineData("a", null)]
+    [InlineData("", null)]
+    [InlineData("<rdf:Seq><rdf:li>A</rdf:li></rdf:Seq>", false)]
+    public void ValidatesPdfaConformanceChoicesWithoutFlavour(string value, bool? expected)
+    {
+        const string prefix =
+            "<?xpacket begin=\"\uFEFF\"?><rdf:RDF " +
+            "xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">" +
+            "<rdf:Description xmlns:pdfaid=\"http://www.aiim.org/pdfa/ns/id/\">";
+        const string suffix = "</rdf:Description></rdf:RDF><?xpacket end=\"w\"?>";
+        var metadataDictionary = new CosDictionary();
+        metadataDictionary.Set("Type", new CosName("Metadata"u8.ToArray()));
+        metadataDictionary.Set("Subtype", new CosName("XML"u8.ToArray()));
+        var stream = new CosStream(metadataDictionary,
+            System.Text.Encoding.UTF8.GetBytes(prefix + $"<pdfaid:conformance>{value}</pdfaid:conformance>" + suffix));
+        var dictionary = new CosDictionary();
+        dictionary.Set("Type", new CosName("Page"u8.ToArray()));
+        dictionary.Set("Metadata", stream);
+        var metadata = Assert.IsAssignableFrom<IPDMetadata>(
+            Assert.Single(CosDictionaryModelAdapter.FromParserValue(dictionary).GetLinkedObjects("metadata")));
+        var package = Assert.IsAssignableFrom<IXMPPackage>(Assert.Single(metadata.GetLinkedObjects("XMPPackage")));
+        var property = Assert.IsAssignableFrom<IXMPProperty>(Assert.Single(package.GetLinkedObjects("Properties")));
+
+        Assert.Equal("text", property.GetpredefinedType());
+        Assert.Equal(expected, property.GetisValueTypeCorrect());
+    }
+
+    [Theory]
+    [InlineData("category", null)]
+    [InlineData("<rdf:Bag><rdf:li>category</rdf:li></rdf:Bag>", null)]
+    [InlineData("<rdf:Bag/>", null)]
+    [InlineData("<rdf:Bag><rdf:li><rdf:Seq/></rdf:li></rdf:Bag>", false)]
+    [InlineData("<rdf:Seq><rdf:li>category</rdf:li></rdf:Seq>", false)]
+    [InlineData("<rdf:Alt><rdf:li>category</rdf:li></rdf:Alt>", false)]
+    public void ValidatesPhotoshopSupplementalCategoriesWithoutFlavour(string value, bool? expected)
+    {
+        const string prefix =
+            "<?xpacket begin=\"\uFEFF\"?><rdf:RDF " +
+            "xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">" +
+            "<rdf:Description xmlns:photoshop=\"http://ns.adobe.com/photoshop/1.0/\">";
+        const string suffix = "</rdf:Description></rdf:RDF><?xpacket end=\"w\"?>";
+        var metadataDictionary = new CosDictionary();
+        metadataDictionary.Set("Type", new CosName("Metadata"u8.ToArray()));
+        metadataDictionary.Set("Subtype", new CosName("XML"u8.ToArray()));
+        var stream = new CosStream(metadataDictionary,
+            System.Text.Encoding.UTF8.GetBytes(prefix + $"<photoshop:SupplementalCategories>{value}</photoshop:SupplementalCategories>" + suffix));
+        var dictionary = new CosDictionary();
+        dictionary.Set("Type", new CosName("Page"u8.ToArray()));
+        dictionary.Set("Metadata", stream);
+        var metadata = Assert.IsAssignableFrom<IPDMetadata>(
+            Assert.Single(CosDictionaryModelAdapter.FromParserValue(dictionary).GetLinkedObjects("metadata")));
+        var package = Assert.IsAssignableFrom<IXMPPackage>(Assert.Single(metadata.GetLinkedObjects("XMPPackage")));
+        var property = Assert.IsAssignableFrom<IXMPProperty>(Assert.Single(package.GetLinkedObjects("Properties")));
+
+        Assert.Null(property.GetpredefinedType());
         Assert.Equal(expected, property.GetisValueTypeCorrect());
     }
 
@@ -585,7 +918,10 @@ public class CosDictionaryModelAdapterTests
     }
 
     [Theory]
+    [InlineData("<stImg:format>JPEG</stImg:format>", true)]
     [InlineData("<stImg:format>PNG</stImg:format>", null)]
+    [InlineData("<stImg:format><rdf:Bag><rdf:li>JPEG</rdf:li></rdf:Bag></stImg:format>", false)]
+    [InlineData("<stImg:format>PNG</stImg:format><stImg:width>invalid</stImg:width>", false)]
     [InlineData("<stImg:unknown>value</stImg:unknown>", false)]
     public void PreservesProfileDependentThumbnailFormatResults(string fields, bool? expected)
     {
@@ -1046,6 +1382,7 @@ public class CosDictionaryModelAdapterTests
 
     [Theory]
     [InlineData("<xmpDM:timeValue>1:02:03:04</xmpDM:timeValue>", null)]
+    [InlineData("<xmpDM:timeValue>&#x661;&#x662;:02:03:04</xmpDM:timeValue>", null)]
     [InlineData("<xmpDM:timeFormat>48Timecode</xmpDM:timeFormat>", null)]
     [InlineData("<xmpDM:unknown>value</xmpDM:unknown>", false)]
     public void HandlesInvalidOrProfileDependentTimecodeFields(string field, bool? expected)
@@ -1208,6 +1545,8 @@ public class CosDictionaryModelAdapterTests
     [InlineData("12,34,56N", true)]
     [InlineData("1,2.5N", null)]
     [InlineData("invalid-coordinate", false)]
+    [InlineData("&#x661;&#x662;,34,56N", false)]
+    [InlineData("12,34.&#x665;&#x666;N", false)]
     public void PreservesProfileDependentGpsCoordinateResults(string coordinate, bool? expected)
     {
         const string xmpPrefix =
@@ -1983,7 +2322,7 @@ public class CosDictionaryModelAdapterTests
                         "http://ns.adobe.com/camera-raw-settings/1.0/ - crs:ToneCurve");
         Assert.False(toneCurve.GetisPredefinedInXMP2004());
         Assert.True(toneCurve.GetisPredefinedInXMP2005());
-        Assert.Equal("text", toneCurve.GetpredefinedType());
+        Assert.Equal("seq text", toneCurve.GetpredefinedType());
         var album = Assert.Single(properties,
             property => property.GetID() ==
                         "http://ns.adobe.com/xmp/1.0/DynamicMedia/ - xmpDM:album");
@@ -2221,7 +2560,12 @@ public class CosDictionaryModelAdapterTests
         Assert.True(property.GetisDescriptionValidText());
         Assert.True(property.GetisNameValidText());
         Assert.True(property.GetisValueTypeValidText());
-        Assert.Null(property.GetisValueTypeDefined());
+        Assert.True(property.GetisValueTypeDefined());
+        var extensionProperties = definition.GetLinkedObjects("ExtensionSchemaProperties")
+            .Select(item => Assert.IsAssignableFrom<IExtensionSchemaProperty>(item)).ToArray();
+        Assert.True(extensionProperties[1].GetisValueTypeDefined());
+        Assert.True(extensionProperties[2].GetisValueTypeDefined());
+        Assert.Null(extensionProperties[4].GetisValueTypeDefined());
         Assert.Equal("pdfaProperty", property.GetcategoryPrefix());
         Assert.Equal("pdfaProperty", property.GetdescriptionPrefix());
         Assert.Equal("pdfaProperty", property.GetnamePrefix());
@@ -2250,10 +2594,149 @@ public class CosDictionaryModelAdapterTests
         Assert.True(field.GetisDescriptionValidText());
         Assert.True(field.GetisNameValidText());
         Assert.True(field.GetisValueTypeValidText());
-        Assert.Null(field.GetisValueTypeDefined());
+        Assert.True(field.GetisValueTypeDefined());
         Assert.Equal("pdfaField", field.GetdescriptionPrefix());
         Assert.Equal("pdfaField", field.GetnamePrefix());
         Assert.Equal("pdfaField", field.GetvalueTypePrefix());
+    }
+
+    [Theory]
+    [InlineData("Closed Choice of Integer", "42", true)]
+    [InlineData("Closed Choice of Integer", "word", false)]
+    [InlineData("open choice of Text", "word", true)]
+    [InlineData("choice", "word", true)]
+    [InlineData("seq choice of Integer", "<rdf:Seq><rdf:li>1</rdf:li><rdf:li>-2</rdf:li></rdf:Seq>", true)]
+    [InlineData("seq choice of Integer", "<rdf:Seq><rdf:li>word</rdf:li></rdf:Seq>", false)]
+    [InlineData("closed choice of CustomType", "word", null)]
+    public void ValidatesExtensionChoiceValues(string type, string value, bool? expected)
+    {
+        const string prefix =
+            "<?xpacket begin=\"\uFEFF\"?><rdf:RDF " +
+            "xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">" +
+            "<rdf:Description xmlns:pdfaExtension=\"http://www.aiim.org/pdfa/ns/extension/\" " +
+            "xmlns:pdfaSchema=\"http://www.aiim.org/pdfa/ns/schema#\" " +
+            "xmlns:pdfaProperty=\"http://www.aiim.org/pdfa/ns/property#\" " +
+            "xmlns:custom=\"https://example.test/ns/\">" +
+            "<pdfaExtension:schemas><rdf:Bag><rdf:li rdf:parseType=\"Resource\">" +
+            "<pdfaSchema:namespaceURI>https://example.test/ns/</pdfaSchema:namespaceURI>" +
+            "<pdfaSchema:property><rdf:Seq><rdf:li rdf:parseType=\"Resource\">" +
+            "<pdfaProperty:name>property</pdfaProperty:name>";
+        const string middle =
+            "</rdf:li></rdf:Seq></pdfaSchema:property></rdf:li></rdf:Bag></pdfaExtension:schemas>";
+        const string suffix = "</rdf:Description></rdf:RDF><?xpacket end=\"w\"?>";
+        var metadataDictionary = new CosDictionary();
+        metadataDictionary.Set("Type", new CosName("Metadata"u8.ToArray()));
+        metadataDictionary.Set("Subtype", new CosName("XML"u8.ToArray()));
+        var stream = new CosStream(metadataDictionary, System.Text.Encoding.UTF8.GetBytes(prefix +
+            $"<pdfaProperty:valueType>{type}</pdfaProperty:valueType>" + middle +
+            $"<custom:property>{value}</custom:property>" + suffix));
+        var dictionary = new CosDictionary();
+        dictionary.Set("Type", new CosName("Page"u8.ToArray()));
+        dictionary.Set("Metadata", stream);
+        var metadata = Assert.IsAssignableFrom<IPDMetadata>(
+            Assert.Single(CosDictionaryModelAdapter.FromParserValue(dictionary).GetLinkedObjects("metadata")));
+        var package = Assert.IsAssignableFrom<IXMPPackage>(Assert.Single(metadata.GetLinkedObjects("XMPPackage")));
+        var property = Assert.IsAssignableFrom<IXMPProperty>(Assert.Single(package.GetLinkedObjects("Properties")));
+
+        Assert.Equal(type, property.GetpredefinedType());
+        Assert.Equal(expected, property.GetisValueTypeCorrect());
+    }
+
+    [Theory]
+    [InlineData("Text", true)]
+    [InlineData(" BOOLEAN ", true)]
+    [InlineData("XPath", true)]
+    [InlineData("lang alt", true)]
+    [InlineData("gpscoordinate", true)]
+    [InlineData("dimensions", true)]
+    [InlineData("thumbnail", true)]
+    [InlineData("resourceevent", true)]
+    [InlineData("resourceref", true)]
+    [InlineData("version", true)]
+    [InlineData("job", true)]
+    [InlineData("flash", true)]
+    [InlineData("oecf/sfr", true)]
+    [InlineData("cfapattern", true)]
+    [InlineData("devicesettings", true)]
+    [InlineData("colorant", null)]
+    [InlineData("font", null)]
+    [InlineData("time", null)]
+    [InlineData("bag", true)]
+    [InlineData("alt", true)]
+    [InlineData("seq", true)]
+    [InlineData("Seq Text", true)]
+    [InlineData("bag seq integer", true)]
+    [InlineData("seq bag", true)]
+    [InlineData("seq lang alt", true)]
+    [InlineData("", true)]
+    [InlineData("seq  text", null)]
+    [InlineData("bag custom", null)]
+    [InlineData("seq font", null)]
+    [InlineData("Closed Choice of Integer", true)]
+    [InlineData("open choice of Text", true)]
+    [InlineData("choice", true)]
+    [InlineData("bag choice of Text", true)]
+    [InlineData("seq open choice of integer", true)]
+    [InlineData("closed choice of CustomType", null)]
+    [InlineData("custom", null)]
+    [InlineData("&#xA0;Text&#xA0;", null)]
+    [InlineData("<rdf:Bag><rdf:li>Text</rdf:li></rdf:Bag>", false)]
+    public void RecognizesCommonExtensionValueTypes(string value, bool? expected)
+        => AssertExtensionValueTypes(value, expected, true);
+
+    [Theory]
+    [InlineData("Text", true)]
+    [InlineData("dimensions", null)]
+    [InlineData("gpscoordinate", null)]
+    public void PreservesUnknownTypesWithoutCurrentSchemaRegistry(string value, bool? expected)
+        => AssertExtensionValueTypes(value, expected, false);
+
+    private static void AssertExtensionValueTypes(string value, bool? expected, bool includeNamespace)
+    {
+        const string prefix =
+            "<?xpacket begin=\"\uFEFF\"?><rdf:RDF " +
+            "xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">" +
+            "<rdf:Description xmlns:pdfaExtension=\"http://www.aiim.org/pdfa/ns/extension/\" " +
+            "xmlns:pdfaSchema=\"http://www.aiim.org/pdfa/ns/schema#\" " +
+            "xmlns:pdfaProperty=\"http://www.aiim.org/pdfa/ns/property#\" " +
+            "xmlns:pdfaType=\"http://www.aiim.org/pdfa/ns/type#\" " +
+            "xmlns:pdfaField=\"http://www.aiim.org/pdfa/ns/field#\">" +
+            "<pdfaExtension:schemas><rdf:Bag><rdf:li rdf:parseType=\"Resource\">";
+        const string properties = "<pdfaSchema:property><rdf:Seq><rdf:li rdf:parseType=\"Resource\">";
+        const string middle =
+            "</rdf:li></rdf:Seq></pdfaSchema:property>" +
+            "<pdfaSchema:valueType><rdf:Seq><rdf:li rdf:parseType=\"Resource\">" +
+            "<pdfaType:field><rdf:Seq><rdf:li rdf:parseType=\"Resource\">";
+        const string suffix =
+            "</rdf:li></rdf:Seq></pdfaType:field></rdf:li></rdf:Seq></pdfaSchema:valueType>" +
+            "</rdf:li></rdf:Bag></pdfaExtension:schemas></rdf:Description></rdf:RDF><?xpacket end=\"w\"?>";
+        var metadataDictionary = new CosDictionary();
+        metadataDictionary.Set("Type", new CosName("Metadata"u8.ToArray()));
+        metadataDictionary.Set("Subtype", new CosName("XML"u8.ToArray()));
+        var stream = new CosStream(metadataDictionary, System.Text.Encoding.UTF8.GetBytes(prefix +
+            (includeNamespace ? "<pdfaSchema:namespaceURI>https://example.test/ns/</pdfaSchema:namespaceURI>" : "") +
+            properties +
+            $"<pdfaProperty:valueType>{value}</pdfaProperty:valueType>" + middle +
+            $"<pdfaField:valueType>{value}</pdfaField:valueType>" + suffix));
+        var dictionary = new CosDictionary();
+        dictionary.Set("Type", new CosName("Page"u8.ToArray()));
+        dictionary.Set("Metadata", stream);
+        var metadata = Assert.IsAssignableFrom<IPDMetadata>(
+            Assert.Single(CosDictionaryModelAdapter.FromParserValue(dictionary).GetLinkedObjects("metadata")));
+        var package = Assert.IsAssignableFrom<IXMPPackage>(Assert.Single(metadata.GetLinkedObjects("XMPPackage")));
+        var container = Assert.IsAssignableFrom<IExtensionSchemasContainer>(
+            Assert.Single(package.GetLinkedObjects("ExtensionSchemasContainers")));
+        var schema = Assert.IsAssignableFrom<IExtensionSchemaDefinition>(
+            Assert.Single(container.GetLinkedObjects("ExtensionSchemaDefinitions")));
+        var property = Assert.IsAssignableFrom<IExtensionSchemaProperty>(
+            Assert.Single(schema.GetLinkedObjects("ExtensionSchemaProperties")));
+        var valueType = Assert.IsAssignableFrom<IExtensionSchemaValueType>(
+            Assert.Single(schema.GetLinkedObjects("ExtensionSchemaValueTypes")));
+        var field = Assert.IsAssignableFrom<IExtensionSchemaField>(
+            Assert.Single(valueType.GetLinkedObjects("ExtensionSchemaFields")));
+
+        Assert.Equal(expected, property.GetisValueTypeDefined());
+        Assert.Equal(expected, field.GetisValueTypeDefined());
     }
 
     [Fact]

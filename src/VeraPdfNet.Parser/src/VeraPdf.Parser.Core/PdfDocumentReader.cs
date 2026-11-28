@@ -6,6 +6,7 @@ using VeraPdf.Parser.Io;
 using VeraPdf.Parser.Parser;
 using VeraPdf.Parser.Xref;
 using VeraPdf.Parser.Filters;
+using VeraPdf.Parser.Security;
 
 namespace VeraPdf.Parser;
 
@@ -17,11 +18,17 @@ public sealed class PdfDocumentReader : IDisposable
     private readonly Dictionary<CosKey, CosValue> _objectCache = [];
     private readonly Dictionary<long, CosDictionary> _decodedObjectStreams = [];
     private bool _disposed;
+    private bool _encryptionChecked;
+    private bool _isEncrypted;
+    private string? _encryptionError;
+    private readonly string _password;
+    private IPdfStreamDecryptor? _decryptor;
 
-    private PdfDocumentReader(PdfSeekableStream source, bool ownsSource)
+    private PdfDocumentReader(PdfSeekableStream source, bool ownsSource, string password)
     {
         _source = source;
         _ownsSource = ownsSource;
+        _password = password;
     }
 
     public CosDictionary Trailer { get; private set; } = new();
@@ -30,6 +37,40 @@ public sealed class PdfDocumentReader : IDisposable
     public long StartXref { get; private set; }
     public float PdfVersion { get; private set; } = 1.4f;
     public IReadOnlyCollection<CosKey> Keys => _table.Keys;
+    public CosKey AddObject(CosValue value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var objectNumber = _table.Keys.Count == 0
+            ? 1
+            : _table.Keys.Max(key => key.ObjectNumber) + 1;
+        var key = new CosKey(objectNumber, 0);
+        _table.Add(key, new XrefEntry.Direct(0, 0));
+        _objectCache[key] = new CosIndirectObject(key, value);
+        return key;
+    }
+    public void ReplaceObject(CosKey key, CosValue value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        _objectCache[key] = new CosIndirectObject(key, value);
+    }
+    public bool IsEncrypted
+    {
+        get
+        {
+            EnsureEncryptionState();
+            return _isEncrypted;
+        }
+    }
+    public string? EncryptionError
+    {
+        get
+        {
+            EnsureEncryptionState();
+            return _encryptionError;
+        }
+    }
 
     public CosValue? ResolveReference(CosValue value)
     {
@@ -51,6 +92,52 @@ public sealed class PdfDocumentReader : IDisposable
         return resolved as CosDictionary;
     }
 
+    private void EnsureEncryptionState()
+    {
+        if (_encryptionChecked)
+            return;
+        _encryptionChecked = true;
+        if (!Trailer.TryGetValue("Encrypt", out var encryptValue))
+        {
+            _isEncrypted = false;
+            _encryptionError = null;
+            return;
+        }
+
+        _isEncrypted = true;
+        if (encryptValue is CosNull)
+        {
+            _encryptionError = "The Encrypt entry is an explicit PDF null.";
+            return;
+        }
+        if (ResolveReference(encryptValue) is not CosDictionary encryptionDictionary)
+        {
+            _encryptionError = "The Encrypt entry is missing or is not an encryption dictionary.";
+            return;
+        }
+        if (!encryptionDictionary.TryGetValue("Filter", out var filterValue) ||
+            ResolveReference(filterValue) is not CosName filter ||
+            filter.Text != "Standard")
+        {
+            _encryptionError = "The encryption filter is missing or unsupported.";
+            return;
+        }
+        try
+        {
+            Trailer.TryGetValue("ID", out var idValue);
+            _decryptor = StandardPdfSecurityHandler.Authenticate(
+                encryptionDictionary,
+                idValue,
+                _password);
+            _encryptionError = null;
+        }
+        catch (InvalidDataException exception)
+        {
+            _decryptor = null;
+            _encryptionError = exception.Message;
+        }
+    }
+
     public static PdfDocumentReader Open(string path)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
@@ -59,7 +146,26 @@ public sealed class PdfDocumentReader : IDisposable
         {
             var seekable = PdfSeekableStream.Create(file);
             file.Dispose();
-            var reader = new PdfDocumentReader(seekable, ownsSource: true);
+            var reader = new PdfDocumentReader(seekable, ownsSource: true, password: "");
+            reader.Initialize();
+            return reader;
+        }
+        catch
+        {
+            file.Dispose();
+            throw;
+        }
+    }
+
+    public static PdfDocumentReader Open(string path, string password)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        var file = File.OpenRead(path);
+        try
+        {
+            var seekable = PdfSeekableStream.Create(file);
+            file.Dispose();
+            var reader = new PdfDocumentReader(seekable, ownsSource: true, password: password);
             reader.Initialize();
             return reader;
         }
@@ -78,7 +184,20 @@ public sealed class PdfDocumentReader : IDisposable
         {
             stream.Dispose();
         }
-        var reader = new PdfDocumentReader(seekable, ownsSource: true);
+        var reader = new PdfDocumentReader(seekable, ownsSource: true, password: "");
+        reader.Initialize();
+        return reader;
+    }
+
+    public static PdfDocumentReader Open(Stream stream, string password, bool leaveOpen = false)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        var seekable = PdfSeekableStream.Create(stream);
+        if (!leaveOpen)
+        {
+            stream.Dispose();
+        }
+        var reader = new PdfDocumentReader(seekable, ownsSource: true, password: password);
         reader.Initialize();
         return reader;
     }
@@ -289,11 +408,17 @@ public sealed class PdfDocumentReader : IDisposable
         }
 
         var fieldWidths = w.Values.Cast<CosInteger>().Select(value => (int)value.Value).ToArray();
-        if (fieldWidths.Any(value => value < 0))
+        if (fieldWidths.Any(value => value is < 0 or > 8))
         {
             throw new IOException("xref stream field width is invalid.");
         }
-        var entrySize = fieldWidths.Sum();
+        var entrySize = 0;
+        foreach (var width in fieldWidths)
+        {
+            if (entrySize > int.MaxValue - width)
+                throw new IOException("xref stream entry size is invalid.");
+            entrySize += width;
+        }
         if (entrySize <= 0)
         {
             throw new IOException("xref stream entry size is zero.");
@@ -313,6 +438,8 @@ public sealed class PdfDocumentReader : IDisposable
                 {
                     throw new IOException("xref stream /Index must contain integer pairs.");
                 }
+                if (first.Value < 0 || count.Value < 0)
+                    throw new IOException("xref stream /Index contains a negative value.");
                 indexPairs.Add((first.Value, count.Value));
             }
         }
@@ -322,6 +449,8 @@ public sealed class PdfDocumentReader : IDisposable
             {
                 throw new IOException("xref stream /Size is missing.");
             }
+            if (size.Value < 0)
+                throw new IOException("xref stream /Size is invalid.");
             indexPairs.Add((0, size.Value));
         }
 
@@ -430,7 +559,7 @@ public sealed class PdfDocumentReader : IDisposable
             throw new IOException($"Indirect object key mismatch at offset {offset}.");
         }
 
-        var parser = new PdfCosParser(lexer);
+        var parser = new PdfCosParser(lexer, ResolveReference);
         var value = parser.NextValue();
         if (value is CosDictionary dictionary)
         {
@@ -441,7 +570,49 @@ public sealed class PdfDocumentReader : IDisposable
                 value = parser.ReadStream(dictionary);
             }
         }
+        if (_decryptor is not null)
+            value = DecryptCosValue(value, actualKey);
         return new CosIndirectObject(actualKey, value);
+    }
+
+    private CosValue DecryptCosValue(CosValue value, CosKey key)
+    {
+        if (_decryptor is null)
+            return value;
+        return value switch
+        {
+            CosString stringValue =>
+                new CosString(_decryptor.DecryptString(stringValue.Value, key),
+                    stringValue.IsHex, stringValue.ContainsOnlyHex, stringValue.HexCount),
+            CosArray array =>
+                DecryptArray(array, key),
+            CosDictionary dictionary =>
+                DecryptDictionary(dictionary, key),
+            CosStream stream =>
+                new CosStream(DecryptDictionary(stream.Dictionary, key),
+                    _decryptor.Decrypt(stream.RawData, key))
+                {
+                    StreamKeywordCRLFCompliant = stream.StreamKeywordCRLFCompliant,
+                    EndstreamKeywordEOLCompliant = stream.EndstreamKeywordEOLCompliant
+                },
+            _ => value
+        };
+    }
+
+    private CosArray DecryptArray(CosArray array, CosKey key)
+    {
+        var result = new CosArray();
+        foreach (var item in array.Values)
+            result.Add(DecryptCosValue(item, key));
+        return result;
+    }
+
+    private CosDictionary DecryptDictionary(CosDictionary dictionary, CosKey key)
+    {
+        var result = new CosDictionary();
+        foreach (var entry in dictionary.Entries)
+            result.Set(entry.Key, DecryptCosValue(entry.Value, key));
+        return result;
     }
 
     private CosValue ResolveCompressed(CosKey key, XrefEntry.Compressed compressed)
@@ -459,25 +630,37 @@ public sealed class PdfDocumentReader : IDisposable
         {
             throw new IOException("Object stream /N or /First is missing.");
         }
+        if (count.Value < 0 || first.Value < 0 || first.Value > decoded.Length)
+            throw new IOException("Object stream /N or /First is invalid.");
 
         var headerEnd = (int)first.Value;
         var header = Encoding.Latin1.GetString(decoded, 0, headerEnd);
         var headerTokens = header.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        if (headerTokens.Length != count.Value * 2)
+        if (count.Value > int.MaxValue / 2 ||
+            headerTokens.Length != checked((int)count.Value * 2))
         {
             throw new IOException("Object stream header is malformed.");
         }
 
         for (long index = 0; index < count.Value; index++)
         {
-            var objectNumber = long.Parse(headerTokens[index * 2], CultureInfo.InvariantCulture);
-            var offset = long.Parse(headerTokens[index * 2 + 1], CultureInfo.InvariantCulture);
+            if (!long.TryParse(headerTokens[index * 2], NumberStyles.Integer,
+                    CultureInfo.InvariantCulture, out var objectNumber) ||
+                !long.TryParse(headerTokens[index * 2 + 1], NumberStyles.Integer,
+                    CultureInfo.InvariantCulture, out var offset))
+                throw new IOException("Object stream header contains invalid integers.");
+            if (objectNumber < 0 || offset < 0)
+                throw new IOException("Object stream header contains negative values.");
             if (objectNumber != key.ObjectNumber)
             {
                 continue;
             }
 
+            if (offset > decoded.Length - first.Value)
+                throw new IOException("Object stream object offset is outside the stream.");
             var bodyOffset = checked((int)(first.Value + offset));
+            if (bodyOffset > decoded.Length)
+                throw new IOException("Object stream object offset is outside the stream.");
             using var bodyStream = PdfSeekableStream.Create(new MemoryStream(decoded, bodyOffset,
                 decoded.Length - bodyOffset));
             var parser = new PdfCosParser(bodyStream);

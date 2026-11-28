@@ -352,6 +352,11 @@ public sealed class PdfLexer
             "null" or "true" or "false" or "stream" or "endstream" or "obj" or "endobj"
             or "R" or "n" or "f" or "xref" or "startxref" or "trailer"
                 => new PdfToken(PdfTokenType.Keyword, bytes.ToArray()),
+            "BT" or "ET" or "BMC" or "BDC" or "EMC" or "Tj" or "TJ" or "Tf" or "Td" or
+            "TD" or "Tm" or "Tc" or "Tw" or "Tz" or "TL" or "Tr" or "Do" or "q" or "Q" or
+            "cm" or "re" or "S" or "s" or "B" or "B*" or "b" or "b*" or "W" or "W*" or
+            "h" or "m" or "l" or "c" or "v" or "y" or "d" or "J" or "j" or "w" or "M"
+                => new PdfToken(PdfTokenType.Keyword, bytes.ToArray()),
             _ => new PdfToken(PdfTokenType.None, bytes.ToArray())
         };
     }

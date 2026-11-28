@@ -1,5 +1,7 @@
 # veraPDF Library Integration Port Checkpoint
 
+See [port-phases.md](port-phases.md) for the overall completion plan.
+
 ## Current status
 
 The Java `veraPDF-library-integration` port to `VeraPdfNet.Library` is not
@@ -31,17 +33,18 @@ between chunks.
   `Fonts`/`Colorants`/`PlateNames`, and EXIF Auxiliary `Lens`/`SerialNumber`.
 - Recognize Photoshop `SupplementalCategories` in both profiles; its declared
   type remains unknown because it differs by profile and this adapter has no
-  PDF/A flavour context.
+  PDF/A flavour context. Shapes invalid for both profile types are rejected.
 - EXIF `GPSMeasureMode` is predefined in both profiles, but its declared type
   also differs between profiles and remains unknown without flavour context.
+  Its common `2` and `3` values pass, while other simple values remain unknown.
 - EXIF `ColorSpace` and `LightSource` are predefined with integer types in both
-  profiles; profile-specific closed-choice value validation is not implemented.
+  profiles; common restricted choices pass while other integers remain unknown.
 - All 41 Camera Raw properties listed in the reference schema are recognized
-  and PDF/A-2/3-only. Choice validation for `WhiteBalance` and `ToneCurve`
-  remains unsupported.
+  and PDF/A-2/3-only. `WhiteBalance` choices and `ToneCurve` point sequences
+  preserve unknown results when restricted-choice checks are unavailable.
 - All 57 Dynamic Media properties listed in the reference schema are recognized
-  and PDF/A-2/3-only. Restricted-value checks for its choice properties are
-  unsupported.
+  and PDF/A-2/3-only. Top-level restricted choices preserve unknown results
+  when the restricted-choice mode is unavailable.
 - Keep unsupported or flavour-dependent answers explicit rather than
   fabricating results.
 
@@ -64,8 +67,7 @@ Camera Raw coverage for `AutoBrightness`, `AutoContrast`, `AutoExposure`,
 `RawFileName`, `RedHue`, `RedSaturation`, `Saturation`, `Shadows`,
 `ShadowTint`, `Sharpness`, `Temperature`, `Tint`, `ToneCurveName`, `Version`,
 `VignetteAmount`, `VignetteMidpoint`, `WhiteBalance`, and `ToneCurve`.
-Closed-choice and sequence-of-points validation for the last two remains
-unsupported. Started Dynamic Media coverage for `artist`, `album`, `trackNumber`,
+Started Dynamic Media coverage for `artist`, `album`, `trackNumber`,
 `genre`,
 `copyright`, `releaseDate`, `composer`, `engineer`, `videoFrameRate`,
 `videoFrameSize`, `videoPixelAspectRatio`, `videoAlphaUnityIsTransparent`,
@@ -272,10 +274,134 @@ and `ExposureMode` restricted integer choices. Allowed values pass, unlisted
 valid integers remain unknown, and malformed values fail. Fourteen focused
 cases and the full suite passed (552 passed, 0 failed).
 
+The latest increment ports EXIF `WhiteBalance`, `SceneCaptureType`,
+`GainControl`, and `Contrast` restricted integer choices. Allowed values pass,
+unlisted valid integers remain unknown, and malformed or composite values fail.
+Twenty-five focused cases and the full library suite passed (577 passed, 0
+failed).
+
+The latest increment ports EXIF `Saturation`, `Sharpness`,
+`SubjectDistanceRange`, and `GPSAltitudeRef` restricted integer choices.
+Allowed values pass, unlisted valid integers remain unknown, and malformed or
+composite values fail. Twenty-two focused cases and the full library suite
+passed (599 passed, 0 failed).
+
+The latest increment ports EXIF `GPSDifferential` and the six GPS restricted
+text choices. Allowed values pass, unlisted simple values remain unknown, and
+invalid node shapes or malformed integer values fail. Twenty-six focused cases
+and the full library suite passed (625 passed, 0 failed).
+
+The latest increment ports Camera Raw `WhiteBalance` and `ToneCurve` restricted
+choices. `ToneCurve` is declared as `seq text`; values valid only without
+restricted-choice checks remain unknown. Eighteen focused cases and the full
+library suite passed (643 passed, 0 failed).
+
+The latest increment ports Dynamic Media `videoPixelDepth`, `videoColorSpace`,
+`videoAlphaMode`, and `videoFieldOrder` choices. Known values pass, unlisted
+simple values remain unknown, and composite values fail. Seventeen focused
+cases and the full library suite passed (660 passed, 0 failed).
+
+The latest increment ports Dynamic Media `pullDown`, `audioSampleType`, and
+`audioChannelType` choices. The Java pattern for `pullDown` accepts `WSSW`,
+even though its adjacent comment says `WSSWW`. Twenty-four focused cases and
+the full library suite passed (684 passed, 0 failed).
+
+The latest increment ports Dynamic Media `key`, `stretchMode`, `timeSignature`,
+and `scaleType` choices, completing its top-level restricted-choice list.
+Thirty-six focused cases and the full library suite passed (720 passed, 0
+failed).
+
+The latest increment ports EXIF `ColorSpace` and `LightSource` choices common
+to both profiles. Other valid integers remain unknown; malformed integers and
+composite values fail. Twenty-four focused cases and the full library suite
+passed (744 passed, 0 failed).
+
+The latest increment ports EXIF `ExifVersion` and `FlashpixVersion` common
+choices. Other simple values remain unknown; composite values fail. Eight
+focused cases and the full library suite passed (752 passed, 0 failed).
+
+The latest increment ports PDF/A identification `conformance` choices shared
+by all profiles. Other simple values remain unknown; composite values fail.
+Six focused cases and the full library suite passed (758 passed, 0 failed).
+
+The latest increment validates EXIF `GPSMeasureMode` without assuming its
+profile-dependent type: `2` and `3` pass, other simple values remain unknown,
+and composite values fail. Seven focused cases and the full library suite
+passed (765 passed, 0 failed).
+
+The latest increment checks Photoshop `SupplementalCategories` against both
+profile-dependent types and rejects values invalid under both types. Six
+focused cases and the full library suite passed (771 passed, 0 failed).
+
+The latest increment rejects composite thumbnail `format` values, which are
+invalid as text irrespective of the restricted-choice mode. Three focused cases
+and the full library suite passed (774 passed, 0 failed).
+
+The latest increment aligns GPS coordinate and Dynamic Media timecode digit
+patterns with Java's ASCII-only `\d` behavior. Three focused cases and the full
+library suite passed (777 passed, 0 failed).
+
+The latest increment identifies common built-in scalar types in extension
+property and field declarations; other declared types remain unknown without
+the full profile-specific registry. Eight focused cases and the full library
+suite passed (785 passed, 0 failed).
+
+The latest increment identifies built-in structured types common to both PDF/A
+profiles in extension property and field declarations. Thirteen focused cases
+and the full library suite passed (798 passed, 0 failed).
+
+The latest increment recognizes nested extension array type declarations
+around known common types, including Java's implicit text array element type.
+Eleven focused cases and the full library suite passed (809 passed, 0 failed).
+
+The latest increment recognizes common extension choice types using the Java
+type-name normalization for open, closed, and unqualified choices. Six focused
+cases and the full library suite passed (815 passed, 0 failed).
+
+The latest increment applies the same choice-type normalization when validating
+extension property values, including choices nested in arrays. Seven focused
+cases and the full library suite passed (822 passed, 0 failed).
+
+The latest increment distinguishes default extension value types from types
+registered by a current schema, preserving unknown results when that registry
+is unavailable. Three focused cases and the full library suite passed (825
+passed, 0 failed).
+
 ## Recommended next increment
 
-Port the next EXIF restricted integer choices: `WhiteBalance`,
-`SceneCaptureType`, `GainControl`, and `Contrast`.
+All eight phases are complete for their explicitly declared native supported
+scope. The inventory remains the authoritative list of intentional differences
+and unimplemented reference modules. Future work should use one bounded
+compatibility increment at a time, with focused fixtures/tests, no Java runtime
+dependency and no unsupported conformance claim. Token conservation applies:
+inspect only the relevant integration surface, avoid source-wide dumps, and
+document each limitation before implementation.
+
+Use `full-port-plan.md` for the dependency-ordered implementation sequence,
+workstream exits and release gates.
+
+Use `veraPDF-repository-port-plan.md` for upstream repository roles, package
+boundaries and application-integration constraints.
+
+## Active full-port increment
+
+- Completed: compatibility inventory, xref/object-stream boundary hardening,
+  string/array expression constructs, AND/OR operand consumption, native
+  structure-element traversal, table/list subtype routing and executable
+  rule-object coverage reporting and catalog XMP package contexts.
+- Next: add PDF/A/PDF/UA identification contexts, marked-content semantics and
+  remaining structure/parser/security gaps.
+
+## CMap/glyph checkpoint
+
+- Completed: CMap parser and glyph PUA/missing-evidence boundaries.
+- Next: corpus fixture expansion and remaining expression/profile model contexts.
+
+## Security checkpoint
+
+- Completed: encrypted-state and malformed Encrypt classification.
+- Remaining: implement password authentication and RC4/AES stream decryption,
+  or return explicit unsupported behavior for every encrypted PDF path.
 
 ## Known limitations to preserve
 

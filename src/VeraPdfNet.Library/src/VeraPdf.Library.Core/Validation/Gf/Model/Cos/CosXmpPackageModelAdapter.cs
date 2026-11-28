@@ -101,6 +101,57 @@ internal sealed class CosXmpPackageModelAdapter : GenericModelObject, IXMPPackag
     private static readonly Regex BooleanValuePattern = new(
         @"\A(?:True|False)\z", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
+    private static readonly HashSet<string> DefaultValueTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "boolean", "integer", "real", "mimetype", "propername", "text", "agentname",
+        "rational", "renditionclass", "date", "lang alt", "uri", "url", "xpath"
+    };
+
+    private static readonly HashSet<string> CommonProfileValueTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "gpscoordinate", "locale", "dimensions", "thumbnail", "resourceevent",
+        "resourceref", "version", "job", "flash", "oecf/sfr", "cfapattern", "devicesettings"
+    };
+
+    private static readonly Regex ChoiceTypePattern = new(
+        @"(open |closed )?(choice |choice$)(of )?",
+        RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+
+    private static bool? IsCommonValueTypeDefined(XmpNode? valueType, bool currentRegistryAvailable)
+    {
+        if (valueType is null)
+            return true;
+        if (valueType.Kind is not (XmpNodeKind.Literal or XmpNodeKind.Uri))
+            return false;
+        if (valueType.Value is not { } name)
+            return null;
+
+        var type = SimplifyValueType(name);
+        while (type.StartsWith("bag ", StringComparison.Ordinal) ||
+               type.StartsWith("alt ", StringComparison.Ordinal) ||
+               type.StartsWith("seq ", StringComparison.Ordinal))
+            type = type[4..];
+
+        return DefaultValueTypes.Contains(type) ||
+               (currentRegistryAvailable && CommonProfileValueTypes.Contains(type))
+            ? true
+            : null;
+    }
+
+    private static string SimplifyValueType(string name)
+    {
+        var type = ChoiceTypePattern.Replace(name.ToLowerInvariant(), "").Trim(' ', '\t', '\r', '\n');
+        if (type.Length == 0)
+            type = "text";
+        else if (!type.EndsWith("lang alt", StringComparison.Ordinal) &&
+                 (type.EndsWith("bag", StringComparison.Ordinal) ||
+                  type.EndsWith("alt", StringComparison.Ordinal) ||
+                  type.EndsWith("seq", StringComparison.Ordinal)))
+            type += " text";
+
+        return type;
+    }
+
     private static readonly Regex IntegerValuePattern = new(
         @"\A[+-]?[0-9]+\z", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
@@ -109,15 +160,19 @@ internal sealed class CosXmpPackageModelAdapter : GenericModelObject, IXMPPackag
         RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
     private static readonly Regex TimecodeValuePattern = new(
-        @"\A(?:\d{2}(?::\d{2}){3}|\d{2}(?:;\d{2}){3})\z",
+        @"\A(?:[0-9]{2}(?::[0-9]{2}){3}|[0-9]{2}(?:;[0-9]{2}){3})\z",
+        RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+
+    private static readonly Regex CameraRawPointPattern = new(
+        @"\A\([+-]?[0-9]+, [+-]?[0-9]+\)\z",
         RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
     private static readonly Regex GpsCoordinatePdfa1Pattern = new(
-        @"\A\d{2},\d{2}[,.]\d{2}[NSEW]\z",
+        @"\A[0-9]{2},[0-9]{2}[,.][0-9]{2}[NSEW]\z",
         RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
     private static readonly Regex GpsCoordinatePdfa23Pattern = new(
-        @"\A\d{1,3},\d{1,2}(?:,\d{1,2}|\.\d+)[NSEW]\z",
+        @"\A[0-9]{1,3},[0-9]{1,2}(?:,[0-9]{1,2}|\.[0-9]+)[NSEW]\z",
         RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
     private static readonly IReadOnlyDictionary<string, Regex> ColorantRestrictedFieldPatterns =
@@ -360,7 +415,7 @@ internal sealed class CosXmpPackageModelAdapter : GenericModelObject, IXMPPackag
             [(CameraRawNamespace, "VignetteAmount")] = "integer",
             [(CameraRawNamespace, "VignetteMidpoint")] = "integer",
             [(CameraRawNamespace, "WhiteBalance")] = "text",
-            [(CameraRawNamespace, "ToneCurve")] = "text",
+            [(CameraRawNamespace, "ToneCurve")] = "seq text",
             [(DynamicMediaNamespace, "artist")] = "text",
             [(DynamicMediaNamespace, "album")] = "text",
             [(DynamicMediaNamespace, "trackNumber")] = "integer",
@@ -654,6 +709,16 @@ internal sealed class CosXmpPackageModelAdapter : GenericModelObject, IXMPPackag
 
         public bool? GetisValueTypeCorrect()
         {
+            if (node.NamespaceUri == ExifNamespace && node.Name == "GPSMeasureMode")
+                return IsClosedSimpleChoiceCorrect(node, "text", "2", "3");
+
+            if (node.NamespaceUri == PhotoshopNamespace && node.Name == "SupplementalCategories")
+            {
+                var textIsValid = IsBuiltInValueTypeCorrect(node, "text");
+                var bagIsValid = IsBuiltInValueTypeCorrect(node, "bag text");
+                return textIsValid == false && bagIsValid == false ? false : null;
+            }
+
             if (CorePropertyTypes.TryGetValue((node.NamespaceUri, node.Name), out var coreType))
             {
                 if (node.NamespaceUri == TiffNamespace && node.Name == "YCbCrSubSampling")
@@ -707,12 +772,83 @@ internal sealed class CosXmpPackageModelAdapter : GenericModelObject, IXMPPackag
                         "SceneType" => new[] { "1" },
                         "CustomRendered" => new[] { "0", "1" },
                         "ExposureMode" => new[] { "0", "1", "2" },
+                        "WhiteBalance" => new[] { "0", "1" },
+                        "SceneCaptureType" => new[] { "0", "1", "2", "3" },
+                        "GainControl" => new[] { "0", "1", "2", "3", "4" },
+                        "Contrast" => new[] { "0", "1", "2" },
+                        "Saturation" => new[] { "0", "1", "2" },
+                        "Sharpness" => new[] { "0", "1", "2" },
+                        "SubjectDistanceRange" => new[] { "0", "1", "2", "3" },
+                        "GPSAltitudeRef" => new[] { "0", "1" },
+                        "GPSDifferential" => new[] { "0", "1" },
+                        "ColorSpace" => new[] { "1" },
+                        "LightSource" => new[] { "0", "1", "2", "3", "17", "18", "19", "20", "21", "22", "255" },
                         _ => null
                     };
                     if (choices is not null)
                     {
                         return IsClosedIntegerChoiceCorrect(node, choices);
                     }
+
+                    choices = node.Name switch
+                    {
+                        "GPSStatus" => new[] { "A", "V" },
+                        "GPSSpeedRef" or "GPSDestDistanceRef" => new[] { "K", "M", "N" },
+                        "GPSTrackRef" or "GPSImgDirectionRef" or "GPSDestBearingRef" => new[] { "T", "M" },
+                        "ExifVersion" => new[] { "0210" },
+                        "FlashpixVersion" => new[] { "0100" },
+                        _ => null
+                    };
+                    if (choices is not null)
+                    {
+                        return IsClosedSimpleChoiceCorrect(node, "text", choices);
+                    }
+                }
+
+                if (node.NamespaceUri == CameraRawNamespace)
+                {
+                    if (node.Name == "WhiteBalance")
+                    {
+                        return IsClosedSimpleChoiceCorrect(node, "text",
+                            "As Shot", "Auto", "Daylight", "Cloudy", "Shade",
+                            "Tungsten", "Fluorescent", "Flash", "Custom");
+                    }
+
+                    if (node.Name == "ToneCurve")
+                    {
+                        var sequenceIsValid = IsBuiltInValueTypeCorrect(node, "seq text");
+                        if (sequenceIsValid != true)
+                            return sequenceIsValid;
+                        return node.Children.All(child => CameraRawPointPattern.IsMatch(child.Value ?? string.Empty))
+                            ? true
+                            : null;
+                    }
+                }
+
+                if (node.NamespaceUri == PdfaIdentificationNamespace && node.Name == "conformance")
+                    return IsClosedSimpleChoiceCorrect(node, "text", "A", "B");
+
+                if (node.NamespaceUri == DynamicMediaNamespace)
+                {
+                    var choices = node.Name switch
+                    {
+                        "videoPixelDepth" => new[] { "8Int", "16Int", "32Int", "32Float" },
+                        "videoColorSpace" => new[] { "sRGB", "CCIR-601", "CCIR-709" },
+                        "videoAlphaMode" => new[] { "straight", "pre-multiplied" },
+                        "videoFieldOrder" => new[] { "Upper", "Lower", "Progressive" },
+                        "pullDown" => new[] { "WSSW", "SSWWW", "SWWWS", "WWWSS", "WWSSW",
+                            "WSSW_24p", "SSWWW_24p", "SWWWS_24p", "WWWSS_24p", "WWSSW_24p" },
+                        "audioSampleType" => new[] { "8Int", "16Int", "32Int", "32Float" },
+                        "audioChannelType" => new[] { "Mono", "Stereo", "5.1", "7.1" },
+                        "key" => new[] { "A", "A#", "B", "C", "C#", "D", "D#", "E",
+                            "F", "F#", "G", "G#" },
+                        "stretchMode" => new[] { "Fixed length", "Time-Scale", "Resample", "Beat Splice", "Hybrid" },
+                        "timeSignature" => new[] { "2/4", "3/4", "4/4", "5/4", "7/4", "6/8", "9/8", "12/8", "other" },
+                        "scaleType" => new[] { "Major", "Minor", "Both", "Neither" },
+                        _ => null
+                    };
+                    if (choices is not null)
+                        return IsClosedSimpleChoiceCorrect(node, "text", choices);
                 }
 
                 return IsBuiltInValueTypeCorrect(node, coreType);
@@ -724,7 +860,7 @@ internal sealed class CosXmpPackageModelAdapter : GenericModelObject, IXMPPackag
                 return null;
             }
 
-            return IsBuiltInValueTypeCorrect(node, declaration.Type);
+            return IsBuiltInValueTypeCorrect(node, SimplifyValueType(declaration.Type));
         }
 
         private static bool? IsClosedIntegerSequenceChoiceCorrect(
@@ -744,11 +880,14 @@ internal sealed class CosXmpPackageModelAdapter : GenericModelObject, IXMPPackag
         }
 
         private static bool? IsClosedIntegerChoiceCorrect(XmpNode value, params string[] choices)
+            => IsClosedSimpleChoiceCorrect(value, "integer", choices);
+
+        private static bool? IsClosedSimpleChoiceCorrect(XmpNode value, string type, params string[] choices)
         {
-            var integerIsValid = IsBuiltInValueTypeCorrect(value, "integer");
-            if (integerIsValid != true)
+            var valueIsValid = IsBuiltInValueTypeCorrect(value, type);
+            if (valueIsValid != true)
             {
-                return integerIsValid;
+                return valueIsValid;
             }
 
             return choices.Contains(value.Value, StringComparer.Ordinal) ? true : null;
@@ -823,7 +962,9 @@ internal sealed class CosXmpPackageModelAdapter : GenericModelObject, IXMPPackag
                 };
                 if (child.Name == "format")
                 {
-                    if (!IsSimpleTextValue(child) || child.Value != "JPEG")
+                    if (!IsSimpleTextValue(child))
+                        return false;
+                    if (child.Value != "JPEG")
                         hasProfileDependentFormat = true;
                     continue;
                 }
@@ -1256,18 +1397,23 @@ internal sealed class CosXmpPackageModelAdapter : GenericModelObject, IXMPPackag
             if (childName == "property")
             {
                 return collection.Children
-                    .Select(child => (IModelObject) new XmpExtensionSchemaPropertyModelAdapter(child))
+                    .Select(child => (IModelObject) new XmpExtensionSchemaPropertyModelAdapter(child, HasCurrentRegistry()))
                     .ToArray();
             }
 
             return collection.Children
-                .Select(child => (IModelObject) new XmpExtensionSchemaValueTypeModelAdapter(child))
+                .Select(child => (IModelObject) new XmpExtensionSchemaValueTypeModelAdapter(child, HasCurrentRegistry()))
                 .ToArray();
         }
 
         private XmpNode? GetField(string name) =>
             node.Children.FirstOrDefault(child =>
                 child.NamespaceUri == SchemaNamespace && child.Name == name);
+
+        private bool HasCurrentRegistry() =>
+            GetField("namespaceURI")?.Value is not null &&
+            GetField("property")?.Kind is XmpNodeKind.UnorderedArray or
+                XmpNodeKind.OrderedArray or XmpNodeKind.AlternativeArray;
 
         private bool IsSimple(string name)
         {
@@ -1282,7 +1428,7 @@ internal sealed class CosXmpPackageModelAdapter : GenericModelObject, IXMPPackag
         }
     }
 
-    private sealed class XmpExtensionSchemaPropertyModelAdapter(XmpNode node)
+    private sealed class XmpExtensionSchemaPropertyModelAdapter(XmpNode node, bool currentRegistryAvailable)
         : GenericModelObject("ExtensionSchemaProperty"), IExtensionSchemaProperty
     {
         private static readonly HashSet<string> ValidFields = new(StringComparer.Ordinal)
@@ -1309,16 +1455,7 @@ internal sealed class CosXmpPackageModelAdapter : GenericModelObject, IXMPPackag
         public bool? GetisNameValidText() => IsSimple("name");
         public bool? GetisValueTypeValidText() => IsSimple("valueType");
 
-        public bool? GetisValueTypeDefined()
-        {
-            var valueType = GetField("valueType");
-            if (valueType is null)
-            {
-                return true;
-            }
-
-            return valueType.Kind is XmpNodeKind.Literal or XmpNodeKind.Uri ? null : false;
-        }
+        public bool? GetisValueTypeDefined() => IsCommonValueTypeDefined(GetField("valueType"), currentRegistryAvailable);
 
         public string? GetcategoryPrefix() => GetField("category")?.Prefix;
         public string? GetdescriptionPrefix() => GetField("description")?.Prefix;
@@ -1336,7 +1473,7 @@ internal sealed class CosXmpPackageModelAdapter : GenericModelObject, IXMPPackag
         }
     }
 
-    private sealed class XmpExtensionSchemaValueTypeModelAdapter(XmpNode node)
+    private sealed class XmpExtensionSchemaValueTypeModelAdapter(XmpNode node, bool currentRegistryAvailable)
         : GenericModelObject("ExtensionSchemaValueType"), IExtensionSchemaValueType
     {
         private static readonly HashSet<string> ValidFields = new(StringComparer.Ordinal)
@@ -1390,7 +1527,7 @@ internal sealed class CosXmpPackageModelAdapter : GenericModelObject, IXMPPackag
             }
 
             return fields.Children
-                .Select(child => (IModelObject) new XmpExtensionSchemaFieldModelAdapter(child))
+                .Select(child => (IModelObject) new XmpExtensionSchemaFieldModelAdapter(child, currentRegistryAvailable))
                 .ToArray();
         }
 
@@ -1405,7 +1542,7 @@ internal sealed class CosXmpPackageModelAdapter : GenericModelObject, IXMPPackag
         }
     }
 
-    private sealed class XmpExtensionSchemaFieldModelAdapter(XmpNode node)
+    private sealed class XmpExtensionSchemaFieldModelAdapter(XmpNode node, bool currentRegistryAvailable)
         : GenericModelObject("ExtensionSchemaField"), IExtensionSchemaField
     {
         private static readonly HashSet<string> ValidFields = new(StringComparer.Ordinal)
@@ -1429,16 +1566,7 @@ internal sealed class CosXmpPackageModelAdapter : GenericModelObject, IXMPPackag
         public bool? GetisNameValidText() => IsSimple("name");
         public bool? GetisValueTypeValidText() => IsSimple("valueType");
 
-        public bool? GetisValueTypeDefined()
-        {
-            var valueType = GetField("valueType");
-            if (valueType is null)
-            {
-                return true;
-            }
-
-            return valueType.Kind is XmpNodeKind.Literal or XmpNodeKind.Uri ? null : false;
-        }
+        public bool? GetisValueTypeDefined() => IsCommonValueTypeDefined(GetField("valueType"), currentRegistryAvailable);
 
         public string? GetdescriptionPrefix() => GetField("description")?.Prefix;
         public string? GetnamePrefix() => GetField("name")?.Prefix;
