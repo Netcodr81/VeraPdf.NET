@@ -72,6 +72,8 @@ public sealed class PdfCosParser
         return ParseToken(token);
     }
 
+    internal CosValue ParseValue(PdfToken token) => ParseToken(token);
+
     private CosValue ParseToken(PdfToken token)
     {
         return token.Type switch

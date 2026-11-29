@@ -117,7 +117,7 @@ public class ParserLibraryTests
         var ciphertext = Rc4ForTest(Encoding.ASCII.GetBytes("classified"), rc4ObjectKey);
         var pdf = CreateEncryptedR2OrR3Pdf(3, 128, o, u, id, ciphertext);
         using var reader = PdfDocumentReader.Open(
-            new MemoryStream(Encoding.ASCII.GetBytes(pdf)),
+            new MemoryStream(Encoding.Latin1.GetBytes(pdf)),
             password,
             leaveOpen: false);
         Assert.True(reader.IsEncrypted);
@@ -161,6 +161,110 @@ public class ParserLibraryTests
         var resolved = Assert.IsType<CosIndirectObject>(reader.Resolve(new CosKey(3, 0)));
         var text = Assert.IsType<CosString>(resolved.Value);
         Assert.Equal("classified", text.Text);
+    }
+
+    [Theory]
+    [InlineData(5)]
+    [InlineData(6)]
+    public void RevisionFiveAndSixAes256DecryptsWithUserAndOwnerPasswords(int revision)
+    {
+        var pdf = CreateEncryptedAes256Pdf(revision, "secret", "owner-secret");
+        foreach (var password in new[] { "secret", "owner-secret" })
+        {
+            using var reader = PdfDocumentReader.Open(
+                new MemoryStream(Encoding.Latin1.GetBytes(pdf)),
+                password,
+                leaveOpen: false);
+            Assert.True(reader.IsEncrypted);
+            Assert.Null(reader.EncryptionError);
+            var resolved = Assert.IsType<CosIndirectObject>(reader.Resolve(new CosKey(3, 0)));
+            var text = Assert.IsType<CosString>(resolved.Value);
+            Assert.Equal("classified", text.Text);
+            var streamObject = Assert.IsType<CosIndirectObject>(reader.Resolve(new CosKey(5, 0)));
+            var decryptedStream = Assert.IsType<CosStream>(streamObject.Value);
+            Assert.Equal("stream-content", Encoding.ASCII.GetString(decryptedStream.RawData));
+        }
+
+        using var wrongPassword = PdfDocumentReader.Open(
+            new MemoryStream(Encoding.Latin1.GetBytes(pdf)),
+            "wrong",
+            leaveOpen: false);
+        Assert.Equal("The PDF password is incorrect.", wrongPassword.EncryptionError);
+    }
+
+    [Fact]
+    public void QpdfReferenceTraditionalXrefFixtureResolvesStream()
+    {
+        using var reader = PdfDocumentReader.Open(GetPhase2FixturePath("traditional-xref.pdf"));
+
+        Assert.Equal(1.4f, reader.PdfVersion);
+        Assert.Equal("BT (phase2-reference) Tj ET", GetStreamText(reader, 4));
+    }
+
+    [Fact]
+    public void QpdfReferenceXrefAndObjectStreamFixtureResolvesCompressedObjects()
+    {
+        using var reader = PdfDocumentReader.Open(GetPhase2FixturePath("xref-object-streams.pdf"));
+
+        Assert.Equal(1.5f, reader.PdfVersion);
+        var pagesObject = Assert.IsType<CosIndirectObject>(reader.Resolve(new CosKey(3, 0)));
+        var pages = Assert.IsType<CosDictionary>(pagesObject.Value);
+        Assert.True(pages.TryGetValue("Count", out var count));
+        Assert.Equal(1, Assert.IsType<CosInteger>(count).Value);
+        Assert.Equal("BT (phase2-reference) Tj ET", GetStreamText(reader, 5));
+    }
+
+    [Fact]
+    public void QpdfReferenceIncrementalFixtureUsesLatestObjectRevision()
+    {
+        using var reader = PdfDocumentReader.Open(GetPhase2FixturePath("incremental-revision.pdf"));
+
+        Assert.Equal(1.4f, reader.PdfVersion);
+        Assert.Equal("BT (incremental-revision) Tj ET", GetStreamText(reader, 4));
+    }
+
+    [Fact]
+    public void QpdfReferenceRevisionSixFixtureDecryptsWithUserAndOwnerPasswords()
+    {
+        foreach (var password in new[] { "secret", "owner-secret" })
+        {
+            using var reader = PdfDocumentReader.Open(
+                GetPhase2FixturePath("aes256-r6.pdf"), password);
+
+            Assert.True(reader.IsEncrypted);
+            Assert.Null(reader.EncryptionError);
+            Assert.Equal("BT (phase2-reference) Tj ET", GetStreamText(reader, 4));
+        }
+    }
+
+    [Fact]
+    public void QpdfReferenceRevisionFiveFixtureDecryptsWithUserAndOwnerPasswords()
+    {
+        foreach (var password in new[] { "secret", "owner-secret" })
+        {
+            using var reader = PdfDocumentReader.Open(
+                GetPhase2FixturePath("aes256-r5.pdf"), password);
+
+            Assert.True(reader.IsEncrypted);
+            Assert.Null(reader.EncryptionError);
+            Assert.Equal("BT (phase2-reference) Tj ET", GetStreamText(reader, 4));
+        }
+    }
+
+    [Fact]
+    public void MalformedQpdfReferenceFixtureRejectsInvalidStartXref()
+    {
+        Assert.Throws<IOException>(() =>
+            PdfDocumentReader.Open(GetPhase2FixturePath("malformed-startxref.pdf")));
+    }
+
+    [Fact]
+    public void MalformedQpdfReferenceFixtureRejectsMismatchedObjectHeader()
+    {
+        using var reader = PdfDocumentReader.Open(
+            GetPhase2FixturePath("malformed-object-header.pdf"));
+
+        Assert.Throws<IOException>(() => reader.Resolve(new CosKey(4, 0)));
     }
 
     [Fact]
@@ -333,6 +437,10 @@ public class ParserLibraryTests
         Assert.Contains(operators, operatorData => operatorData.Name == "BMC");
         Assert.Contains(operators, operatorData => operatorData.Name == "BDC");
         Assert.Contains(operators, operatorData => operatorData.Name == "BT");
+        var markedContent = Assert.Single(operators,
+            operatorData => operatorData.Name == "BDC");
+        var properties = Assert.IsType<CosDictionary>(markedContent.Operands[1].Value);
+        Assert.Equal(1, Assert.IsType<CosInteger>(properties.Entries["MCID"]).Value);
         Assert.Contains(operators, operatorData => operatorData.Name == "Tf");
         Assert.Contains(operators, operatorData => operatorData.Name == "Tj");
         Assert.Contains(operators, operatorData => operatorData.Name == "ET");
@@ -340,6 +448,18 @@ public class ParserLibraryTests
         Assert.Contains(operators, operatorData => operatorData.Name == "m");
         Assert.Contains(operators, operatorData => operatorData.Name == "l");
         Assert.Contains(operators, operatorData => operatorData.Name == "S");
+    }
+
+    [Fact]
+    public void ContentStreamDecodesLiteralAndHexTextOperands()
+    {
+        var data = Encoding.Latin1.GetBytes("(\u0080) Tj <FEFF00E9> Tj");
+        var operators = new PdfContentStream(
+                new CosStream(new CosDictionary(), data))
+            .GetOperators();
+
+        Assert.Equal("\u2022", Assert.Single(operators[0].Operands).Text);
+        Assert.Equal("é", Assert.Single(operators[1].Operands).Text);
     }
 
     [Fact]
@@ -1102,6 +1222,160 @@ public class ParserLibraryTests
         return CreateEncryptionFixture(prefix, catalog, pages, text, encrypt, id);
     }
 
+    private static string CreateEncryptedAes256Pdf(
+        int revision,
+        string userPassword,
+        string ownerPassword)
+    {
+        const int permissions = -4;
+        var id = Enumerable.Range(0, 16).Select(index => (byte)(0x60 + index)).ToArray();
+        var fileKey = Enumerable.Range(0, 32).Select(index => (byte)(0xa0 + index)).ToArray();
+        var userValidationSalt = Enumerable.Range(0, 8).Select(index => (byte)(0x10 + index)).ToArray();
+        var userKeySalt = Enumerable.Range(0, 8).Select(index => (byte)(0x20 + index)).ToArray();
+        var ownerValidationSalt = Enumerable.Range(0, 8).Select(index => (byte)(0x30 + index)).ToArray();
+        var ownerKeySalt = Enumerable.Range(0, 8).Select(index => (byte)(0x40 + index)).ToArray();
+        var userHash = ComputeAes256PasswordHash(
+            userPassword, userValidationSalt, [], revision);
+        var user = userHash.Concat(userValidationSalt).Concat(userKeySalt).ToArray();
+        var ownerHash = ComputeAes256PasswordHash(
+            ownerPassword, ownerValidationSalt, user, revision);
+        var owner = ownerHash.Concat(ownerValidationSalt).Concat(ownerKeySalt).ToArray();
+        var userEncryptionKey = ComputeAes256PasswordHash(
+            userPassword, userKeySalt, [], revision);
+        var ownerEncryptionKey = ComputeAes256PasswordHash(
+            ownerPassword, ownerKeySalt, user, revision);
+        var userEncryptedKey = EncryptAesCbcNoPadding(fileKey, userEncryptionKey);
+        var ownerEncryptedKey = EncryptAesCbcNoPadding(fileKey, ownerEncryptionKey);
+        var permissionBytes = new byte[16];
+        permissionBytes[0] = 0xfc;
+        Array.Fill(permissionBytes, (byte)0xff, 1, 7);
+        permissionBytes[8] = (byte)'T';
+        "adb"u8.CopyTo(permissionBytes.AsSpan(9));
+        using var aes = Aes.Create();
+        aes.Mode = CipherMode.ECB;
+        aes.Padding = PaddingMode.None;
+        aes.Key = fileKey;
+        using var permissionsEncryptor = aes.CreateEncryptor();
+        var encryptedPermissions = permissionsEncryptor.TransformFinalBlock(
+            permissionBytes, 0, permissionBytes.Length);
+
+        var iv = Enumerable.Range(0, 16).Select(index => (byte)(0x50 + index)).ToArray();
+        var objectCiphertext = EncryptAesCbcPkcs7(
+            Encoding.ASCII.GetBytes("classified"), fileKey, iv);
+        var ciphertext = iv.Concat(objectCiphertext).ToArray();
+        var streamIv = Enumerable.Range(0, 16).Select(index => (byte)(0x70 + index)).ToArray();
+        var streamCiphertext = streamIv.Concat(EncryptAesCbcPkcs7(
+            Encoding.ASCII.GetBytes("stream-content"), fileKey, streamIv)).ToArray();
+        var encryption = $"4 0 obj\n<< /Filter /Standard /V 5 /R {revision} /Length 256 /P {permissions} " +
+                         $"/O <{Convert.ToHexString(owner).ToLowerInvariant()}> " +
+                         $"/U <{Convert.ToHexString(user).ToLowerInvariant()}> " +
+                         $"/OE <{Convert.ToHexString(ownerEncryptedKey).ToLowerInvariant()}> " +
+                         $"/UE <{Convert.ToHexString(userEncryptedKey).ToLowerInvariant()}> " +
+                         $"/Perms <{Convert.ToHexString(encryptedPermissions).ToLowerInvariant()}> " +
+                         "/EncryptMetadata true " +
+                         "/CF << /StdCF << /Type /CryptFilter /CFM /AESV3 /Length 32 >> >> " +
+                         "/StmF /StdCF /StrF /StdCF >>\nendobj\n";
+        var text = $"3 0 obj\n<{Convert.ToHexString(ciphertext).ToLowerInvariant()}>\nendobj\n";
+        var stream = $"5 0 obj\n<< /Length {streamCiphertext.Length} >>\nstream\n" +
+                     Encoding.Latin1.GetString(streamCiphertext) +
+                     "\nendstream\nendobj\n";
+        var pdf = new StringBuilder("%PDF-1.7\n");
+        var offsets = new long[6];
+        var objects = new[]
+        {
+            "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
+            "2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n",
+            text,
+            encryption,
+            stream
+        };
+        for (var index = 0; index < objects.Length; index++)
+        {
+            offsets[index + 1] = Encoding.Latin1.GetByteCount(pdf.ToString());
+            pdf.Append(objects[index]);
+        }
+
+        var xrefOffset = Encoding.Latin1.GetByteCount(pdf.ToString());
+        pdf.Append("xref\n0 6\n0000000000 65535 f \n");
+        for (var objectNumber = 1; objectNumber <= 5; objectNumber++)
+            pdf.Append($"{offsets[objectNumber]:0000000000} 00000 n \n");
+        pdf.Append("trailer\n<< /Size 6 /Root 1 0 R /Encrypt 4 0 R ");
+        pdf.Append($"/ID [<{Convert.ToHexString(id).ToLowerInvariant()}> ");
+        pdf.Append($"<{Convert.ToHexString(id).ToLowerInvariant()}>] >>\n");
+        pdf.Append($"startxref\n{xrefOffset}\n%%EOF");
+        return pdf.ToString();
+    }
+
+    private static byte[] ComputeAes256PasswordHash(
+        string password,
+        byte[] salt,
+        byte[] userKey,
+        int revision)
+    {
+        var passwordBytes = Encoding.UTF8.GetBytes(password);
+        var initial = passwordBytes.Concat(salt).Concat(userKey).ToArray();
+        var hash = SHA256.HashData(initial);
+        if (revision == 5)
+            return hash;
+
+        var round = 0;
+        while (true)
+        {
+            var repeated = new byte[(passwordBytes.Length + hash.Length + userKey.Length) * 64];
+            var offset = 0;
+            for (var index = 0; index < 64; index++)
+            {
+                passwordBytes.CopyTo(repeated, offset);
+                offset += passwordBytes.Length;
+                hash.CopyTo(repeated, offset);
+                offset += hash.Length;
+                userKey.CopyTo(repeated, offset);
+                offset += userKey.Length;
+            }
+
+            using var aes = Aes.Create();
+            aes.Key = hash[..16];
+            var encrypted = aes.EncryptCbc(
+                repeated, hash.AsSpan(16, 16), PaddingMode.None);
+            var remainder = 0;
+            foreach (var value in encrypted.AsSpan(0, 16))
+                remainder = (remainder * 256 + value) % 3;
+            hash = remainder switch
+            {
+                0 => SHA256.HashData(encrypted),
+                1 => SHA384.HashData(encrypted),
+                _ => SHA512.HashData(encrypted)
+            };
+            round++;
+            if (round >= 64 && encrypted[^1] <= round - 32)
+                return hash[..32];
+        }
+    }
+
+    private static byte[] EncryptAesCbcNoPadding(byte[] plaintext, byte[] key)
+    {
+        using var aes = Aes.Create();
+        aes.Mode = CipherMode.CBC;
+        aes.Padding = PaddingMode.None;
+        aes.Key = key;
+        aes.IV = new byte[16];
+        using var encryptor = aes.CreateEncryptor();
+        return encryptor.TransformFinalBlock(plaintext, 0, plaintext.Length);
+    }
+
+    private static byte[] EncryptAesCbcPkcs7(byte[] plaintext, byte[] key, byte[] iv)
+    {
+        var padding = 16 - plaintext.Length % 16;
+        var padded = plaintext.Concat(Enumerable.Repeat((byte)padding, padding)).ToArray();
+        using var aes = Aes.Create();
+        aes.Mode = CipherMode.CBC;
+        aes.Padding = PaddingMode.None;
+        aes.Key = key;
+        aes.IV = iv;
+        using var encryptor = aes.CreateEncryptor();
+        return encryptor.TransformFinalBlock(padded, 0, padded.Length);
+    }
+
     private static string CreateEncryptionFixture(
         string prefix,
         string catalog,
@@ -1129,6 +1403,17 @@ public class ParserLibraryTests
         pdf.Append($"<{Convert.ToHexString(id).ToLowerInvariant()}>] >>\n");
         pdf.Append($"startxref\n{xrefOffset}\n%%EOF");
         return pdf.ToString();
+    }
+
+    private static string GetPhase2FixturePath(string fileName) =>
+        Path.Combine(AppContext.BaseDirectory, "Fixtures", "Phase2", fileName);
+
+    private static string GetStreamText(PdfDocumentReader reader, int objectNumber)
+    {
+        var indirect = Assert.IsType<CosIndirectObject>(
+            reader.Resolve(new CosKey(objectNumber, 0)));
+        var stream = Assert.IsType<CosStream>(indirect.Value);
+        return Encoding.ASCII.GetString(stream.RawData);
     }
 
     private static byte[] Rc4ForTest(byte[] data, byte[] key)

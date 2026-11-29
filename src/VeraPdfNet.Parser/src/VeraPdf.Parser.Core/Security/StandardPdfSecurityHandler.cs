@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
 using VeraPdf.Parser.Cos;
@@ -7,12 +8,17 @@ namespace VeraPdf.Parser.Security;
 public sealed class StandardPdfSecurityHandler : IPdfStreamDecryptor
 {
     private readonly byte[] _fileKey;
-    private readonly bool _aes;
+    private readonly CryptMethod _streamMethod;
+    private readonly CryptMethod _stringMethod;
 
-    private StandardPdfSecurityHandler(byte[] fileKey, bool aes)
+    private StandardPdfSecurityHandler(
+        byte[] fileKey,
+        CryptMethod streamMethod,
+        CryptMethod stringMethod)
     {
         _fileKey = fileKey;
-        _aes = aes;
+        _streamMethod = streamMethod;
+        _stringMethod = stringMethod;
     }
 
     public static StandardPdfSecurityHandler Authenticate(
@@ -25,9 +31,15 @@ public sealed class StandardPdfSecurityHandler : IPdfStreamDecryptor
 
         if (GetName(encryptionDictionary, "Filter") != "Standard")
             throw new InvalidDataException("Unsupported PDF encryption filter.");
+        var version = GetInteger(encryptionDictionary, "V")
+            ?? throw new InvalidDataException("The encryption version /V is missing.");
         var revision = GetInteger(encryptionDictionary, "R")
             ?? throw new InvalidDataException("The encryption revision /R is missing.");
-        if (revision is < 2 or > 4)
+        if (revision is < 2 or > 6 || revision == 5 && version != 5 ||
+            revision == 6 && version != 5 ||
+            revision == 4 && version != 4 ||
+            revision == 3 && version is not (2 or 3) ||
+            revision == 2 && version != 1)
             throw new InvalidDataException("Unsupported PDF encryption revision.");
         var o = GetString(encryptionDictionary, "O")
             ?? throw new InvalidDataException("The encryption dictionary /O entry is missing.");
@@ -40,26 +52,38 @@ public sealed class StandardPdfSecurityHandler : IPdfStreamDecryptor
             ?? throw new InvalidDataException("The encryption dictionary /P entry is missing.");
         var encryptMetadata = GetBoolean(encryptionDictionary, "EncryptMetadata") ?? true;
 
+        if (revision is 5 or 6)
+            return AuthenticateAes256(
+                encryptionDictionary, password, o, u, permissions, encryptMetadata, revision);
+
         var id = GetFirstIdBytes(idValue);
         var paddedPassword = PadPassword(password);
         var fileKey = ComputeFileKey(paddedPassword, o, permissions, revision, length, id,
             encryptMetadata);
         if (!MatchesUserKey(fileKey, u, id, revision))
             throw new InvalidDataException("The PDF password is incorrect.");
-        return new StandardPdfSecurityHandler(fileKey, IsAesCryptFilter(encryptionDictionary));
+        return new StandardPdfSecurityHandler(
+            fileKey,
+            GetCryptMethod(encryptionDictionary, "StmF", revision),
+            GetCryptMethod(encryptionDictionary, "StrF", revision));
     }
 
     public byte[] Decrypt(byte[] data, CosKey objectKey) =>
-        DecryptData(data, objectKey);
+        DecryptData(data, objectKey, _streamMethod);
 
     public byte[] DecryptString(byte[] data, CosKey objectKey) =>
-        DecryptData(data, objectKey);
+        DecryptData(data, objectKey, _stringMethod);
 
-    private byte[] DecryptData(byte[] data, CosKey objectKey)
+    private byte[] DecryptData(byte[] data, CosKey objectKey, CryptMethod method)
     {
-        var key = ComputeObjectKey(objectKey, _aes);
-        if (!_aes)
-            return Rc4(data, key);
+        if (method == CryptMethod.None)
+            return data;
+        if (method == CryptMethod.Rc4)
+            return Rc4(data, ComputeObjectKey(objectKey, aes: false));
+
+        var key = method == CryptMethod.AesV3
+            ? _fileKey
+            : ComputeObjectKey(objectKey, aes: true);
         if (data.Length < 32 || (data.Length - 16) % 16 != 0)
             throw new InvalidDataException("An AES-encrypted PDF string or stream is truncated.");
         using var aes = Aes.Create();
@@ -93,6 +117,150 @@ public sealed class StandardPdfSecurityHandler : IPdfStreamDecryptor
             md5.AppendData([0x73, 0x41, 0x6c, 0x54]);
         var digest = md5.GetHashAndReset();
         return digest[..Math.Min(_fileKey.Length + 5, 16)];
+    }
+
+    private static StandardPdfSecurityHandler AuthenticateAes256(
+        CosDictionary dictionary,
+        string password,
+        byte[] owner,
+        byte[] user,
+        int permissions,
+        bool encryptMetadata,
+        int revision)
+    {
+        if (GetInteger(dictionary, "Length") != 256)
+            throw new InvalidDataException("AES-256 PDF encryption requires a 256-bit key.");
+        var ownerEncryptedKey = GetString(dictionary, "OE")
+            ?? throw new InvalidDataException("The encryption dictionary /OE entry is missing.");
+        var userEncryptedKey = GetString(dictionary, "UE")
+            ?? throw new InvalidDataException("The encryption dictionary /UE entry is missing.");
+        var encryptedPermissions = GetString(dictionary, "Perms")
+            ?? throw new InvalidDataException("The encryption dictionary /Perms entry is missing.");
+        if (owner.Length != 48 || user.Length != 48 ||
+            ownerEncryptedKey.Length != 32 || userEncryptedKey.Length != 32 ||
+            encryptedPermissions.Length != 16)
+            throw new InvalidDataException("The AES-256 encryption dictionary has invalid field lengths.");
+
+        var passwordBytes = new UTF8Encoding(false, true).GetBytes(password);
+        if (passwordBytes.Length > 127)
+            passwordBytes = passwordBytes[..127];
+
+        var validationHash = ComputePasswordHash(
+            passwordBytes, user.AsSpan(32, 8), [], revision);
+        byte[]? fileKey = null;
+        if (CryptographicOperations.FixedTimeEquals(validationHash, user.AsSpan(0, 32)))
+        {
+            var keyHash = ComputePasswordHash(
+                passwordBytes, user.AsSpan(40, 8), [], revision);
+            fileKey = DecryptFileKey(userEncryptedKey, keyHash);
+        }
+        else
+        {
+            validationHash = ComputePasswordHash(
+                passwordBytes, owner.AsSpan(32, 8), user, revision);
+            if (CryptographicOperations.FixedTimeEquals(validationHash, owner.AsSpan(0, 32)))
+            {
+                var keyHash = ComputePasswordHash(
+                    passwordBytes, owner.AsSpan(40, 8), user, revision);
+                fileKey = DecryptFileKey(ownerEncryptedKey, keyHash);
+            }
+        }
+
+        if (fileKey is null)
+            throw new InvalidDataException("The PDF password is incorrect.");
+        ValidatePermissions(encryptedPermissions, fileKey, permissions, encryptMetadata);
+
+        var streamMethod = GetCryptMethod(dictionary, "StmF", revision);
+        var stringMethod = GetCryptMethod(dictionary, "StrF", revision);
+        if (streamMethod != CryptMethod.AesV3 || stringMethod != CryptMethod.AesV3)
+            throw new InvalidDataException("AES-256 PDF encryption requires AESV3 stream and string filters.");
+        return new StandardPdfSecurityHandler(fileKey, streamMethod, stringMethod);
+    }
+
+    private static byte[] DecryptFileKey(byte[] encryptedKey, byte[] key)
+    {
+        using var aes = Aes.Create();
+        aes.Mode = CipherMode.CBC;
+        aes.Padding = PaddingMode.None;
+        aes.Key = key;
+        aes.IV = new byte[16];
+        using var decryptor = aes.CreateDecryptor();
+        return decryptor.TransformFinalBlock(encryptedKey, 0, encryptedKey.Length);
+    }
+
+    private static void ValidatePermissions(
+        byte[] encryptedPermissions,
+        byte[] fileKey,
+        int permissions,
+        bool encryptMetadata)
+    {
+        using var aes = Aes.Create();
+        aes.Mode = CipherMode.ECB;
+        aes.Padding = PaddingMode.None;
+        aes.Key = fileKey;
+        using var decryptor = aes.CreateDecryptor();
+        var decrypted = decryptor.TransformFinalBlock(
+            encryptedPermissions, 0, encryptedPermissions.Length);
+        var expectedPermissions = unchecked((uint)permissions);
+        if (BinaryPrimitives.ReadUInt32LittleEndian(decrypted) != expectedPermissions ||
+            !decrypted.AsSpan(4, 4).SequenceEqual(new byte[] { 0xff, 0xff, 0xff, 0xff }) ||
+            decrypted[8] != (encryptMetadata ? (byte)'T' : (byte)'F') ||
+            !decrypted.AsSpan(9, 3).SequenceEqual("adb"u8))
+            throw new InvalidDataException("The AES-256 encryption dictionary /Perms entry is invalid.");
+    }
+
+    private static byte[] ComputePasswordHash(
+        byte[] password,
+        ReadOnlySpan<byte> salt,
+        byte[] userKey,
+        int revision)
+    {
+        var initial = new byte[password.Length + salt.Length + userKey.Length];
+        password.CopyTo(initial, 0);
+        salt.CopyTo(initial.AsSpan(password.Length));
+        userKey.CopyTo(initial, password.Length + salt.Length);
+        var hash = SHA256.HashData(initial);
+        if (revision == 5)
+            return hash;
+
+        var round = 0;
+        while (true)
+        {
+            var repeatedInput = new byte[(password.Length + hash.Length + userKey.Length) * 64];
+            var offset = 0;
+            for (var index = 0; index < 64; index++)
+            {
+                password.CopyTo(repeatedInput, offset);
+                offset += password.Length;
+                hash.CopyTo(repeatedInput, offset);
+                offset += hash.Length;
+                userKey.CopyTo(repeatedInput, offset);
+                offset += userKey.Length;
+            }
+
+            using var aes = Aes.Create();
+            aes.Key = hash.AsSpan(0, 16).ToArray();
+            var encrypted = aes.EncryptCbc(
+                repeatedInput, hash.AsSpan(16, 16), PaddingMode.None);
+            var selector = GetModuloThree(encrypted.AsSpan(0, 16));
+            hash = selector switch
+            {
+                0 => SHA256.HashData(encrypted),
+                1 => SHA384.HashData(encrypted),
+                _ => SHA512.HashData(encrypted)
+            };
+            round++;
+            if (round >= 64 && encrypted[^1] <= round - 32)
+                return hash[..32];
+        }
+    }
+
+    private static int GetModuloThree(ReadOnlySpan<byte> value)
+    {
+        var remainder = 0;
+        foreach (var item in value)
+            remainder = (remainder * 256 + item) % 3;
+        return remainder;
     }
 
     private static byte[] ComputeFileKey(
@@ -200,18 +368,36 @@ public sealed class StandardPdfSecurityHandler : IPdfStreamDecryptor
         return idValue is CosString direct ? direct.Value : [];
     }
 
-    private static bool IsAesCryptFilter(CosDictionary dictionary)
+    private static CryptMethod GetCryptMethod(
+        CosDictionary dictionary,
+        string filterName,
+        int revision)
     {
+        if (revision < 4)
+            return CryptMethod.Rc4;
+        if (!dictionary.TryGetValue(filterName, out var filterValue))
+            return CryptMethod.None;
+        if (filterValue is not CosName filter)
+            throw new InvalidDataException($"The encryption dictionary /{filterName} entry is invalid.");
+        if (filter.Text == "Identity")
+            return CryptMethod.None;
         if (!dictionary.TryGetValue("CF", out var cfValue) ||
             cfValue is not CosDictionary cf ||
-            !dictionary.TryGetValue("StrF", out var strfValue) ||
-            strfValue is not CosName strf ||
-            !cf.TryGetValue(strf.Text, out var filterValue) ||
-            filterValue is not CosDictionary filter ||
-            !filter.TryGetValue("CFM", out var cfmValue) ||
-            cfmValue is not CosName cfm)
-            return false;
-        return cfm.Text is "AESV2" or "AESV3";
+            !cf.TryGetValue(filter.Text, out var cryptFilterValue) ||
+            cryptFilterValue is not CosDictionary cryptFilter)
+            throw new InvalidDataException($"The crypt filter /{filter.Text} is missing or invalid.");
+        if (!cryptFilter.TryGetValue("CFM", out var cfmValue))
+            return CryptMethod.None;
+        if (cfmValue is not CosName cfm)
+            throw new InvalidDataException($"The crypt filter /{filter.Text} has an invalid /CFM entry.");
+        return cfm.Text switch
+        {
+            "None" => CryptMethod.None,
+            "V2" when revision == 4 => CryptMethod.Rc4,
+            "AESV2" when revision == 4 => CryptMethod.AesV2,
+            "AESV3" when revision is 5 or 6 => CryptMethod.AesV3,
+            _ => throw new InvalidDataException($"Unsupported PDF crypt filter /{cfm.Text}.")
+        };
     }
 
     private static int? GetInteger(CosDictionary dictionary, string name) =>
@@ -233,4 +419,12 @@ public sealed class StandardPdfSecurityHandler : IPdfStreamDecryptor
         dictionary.TryGetValue(name, out var value) && value is CosBoolean boolean
             ? boolean.Value
             : null;
+
+    private enum CryptMethod
+    {
+        None,
+        Rc4,
+        AesV2,
+        AesV3
+    }
 }

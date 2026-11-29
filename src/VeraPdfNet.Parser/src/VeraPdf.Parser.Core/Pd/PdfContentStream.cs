@@ -42,7 +42,16 @@ public sealed class PdfContentStream
             }
             else
             {
-                operands.Add(PdfContentOperand.FromToken(token));
+                if (token.Type is PdfTokenType.LiteralString or PdfTokenType.HexString or
+                    PdfTokenType.OpenArray or PdfTokenType.OpenDictionary)
+                {
+                    var value = new PdfCosParser(lexer).ParseValue(token);
+                    operands.Add(PdfContentOperand.FromToken(token) with { Value = value });
+                }
+                else
+                {
+                    operands.Add(PdfContentOperand.FromToken(token));
+                }
             }
         }
         return operators.AsReadOnly();
@@ -187,6 +196,8 @@ public sealed record PdfContentOperand(
     long? Integer,
     double? Real)
 {
+    public CosValue? Value { get; init; }
+
     public static PdfContentOperand FromToken(PdfToken token) =>
         token.Type switch
         {
@@ -202,12 +213,12 @@ public sealed record PdfContentOperand(
                 token.RealValue),
             PdfTokenType.LiteralString => new PdfContentOperand(
                 token.Type,
-                Encoding.Latin1.GetString(token.Bytes ?? []),
+                PdfStringTextDecoder.GetString(token.Bytes ?? []),
                 null,
                 null),
             PdfTokenType.HexString => new PdfContentOperand(
                 token.Type,
-                Encoding.Latin1.GetString(token.Bytes ?? []),
+                PdfStringTextDecoder.GetString(token.Bytes ?? []),
                 null,
                 null),
             PdfTokenType.Name => new PdfContentOperand(

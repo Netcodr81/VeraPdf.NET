@@ -52,3 +52,78 @@ public sealed class CosStringModelAdapter : GenericModelObject, ICosString
         return false;
     }
 }
+
+public sealed class CosLangModelAdapter : GenericModelObject, ICosLang
+{
+    private readonly ICosString _string;
+    private readonly string _unicodeValue;
+
+    private CosLangModelAdapter(CosString value)
+        : base("CosLang")
+    {
+        _string = CosStringModelAdapter.FromParserValue(value)
+                  ?? throw new InvalidOperationException("The COS string adapter rejected a language value.");
+        _unicodeValue = value.Text;
+    }
+
+    public string? Getvalue() => _string.Getvalue();
+    public bool? GetisHex() => _string.GetisHex();
+    public bool? GetcontainsOnlyHex() => _string.GetcontainsOnlyHex();
+    public long? GethexCount() => _string.GethexCount();
+    public bool? GetcontainsPUA() => _string.GetcontainsPUA();
+    public string? GetunicodeValue() => _unicodeValue;
+
+    public static ICosLang? FromParserValue(CosValue value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        return value is CosString text ? new CosLangModelAdapter(text) : null;
+    }
+}
+
+public sealed class CosActualTextModelAdapter : GenericModelObject, ICosActualText
+{
+    private readonly ICosString _string;
+
+    private CosActualTextModelAdapter(CosString value)
+        : base("CosActualText")
+    {
+        _string = CosStringModelAdapter.FromParserValue(value)
+            ?? throw new InvalidOperationException("The COS string adapter rejected actual text.");
+    }
+
+    public string? Getvalue() => _string.Getvalue();
+    public bool? GetisHex() => _string.GetisHex();
+    public bool? GetcontainsOnlyHex() => _string.GetcontainsOnlyHex();
+    public long? GethexCount() => _string.GethexCount();
+    public bool? GetcontainsPUA() => _string.GetcontainsPUA();
+
+    public static ICosActualText? FromParserValue(CosValue value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        return value is CosString text ? new CosActualTextModelAdapter(text) : null;
+    }
+}
+
+public sealed class CosAltModelAdapter : GenericModelObject, ICosAlt
+{
+    private readonly ICosString _string;
+
+    private CosAltModelAdapter(CosString value)
+        : base("CosAlt")
+    {
+        _string = CosStringModelAdapter.FromParserValue(value)
+            ?? throw new InvalidOperationException("The COS string adapter rejected alternative text.");
+    }
+
+    public string? Getvalue() => _string.Getvalue();
+    public bool? GetisHex() => _string.GetisHex();
+    public bool? GetcontainsOnlyHex() => _string.GetcontainsOnlyHex();
+    public long? GethexCount() => _string.GethexCount();
+    public bool? GetcontainsPUA() => _string.GetcontainsPUA();
+
+    public static ICosAlt? FromParserValue(CosValue value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        return value is CosString text ? new CosAltModelAdapter(text) : null;
+    }
+}

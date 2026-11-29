@@ -38,7 +38,7 @@ public static class VeraPdfValidator
 
         var variables = profile.Variables.ToDictionary(
             variable => variable.Name,
-            variable => (object?)variable.Value ?? variable.DefaultValue,
+            variable => (object?) variable.Value ?? variable.DefaultValue,
             StringComparer.Ordinal);
 
         var assertions = new List<TestAssertion>();
@@ -56,6 +56,7 @@ public static class VeraPdfValidator
             {
                 contexts = [null!];
             }
+
             var ruleVariables = new Dictionary<string, object?>(variables, StringComparer.Ordinal);
             foreach (var variable in profile.GetVariablesByObject(rule.Object))
             {
@@ -116,6 +117,7 @@ public static class VeraPdfValidator
                                 {
                                     value = null;
                                 }
+
                                 return new EvaluatedErrorArgument(argument.Expression, argument.Name, value);
                             })
                             .ToList();
@@ -186,28 +188,56 @@ public static class VeraPdfValidator
             "OutputIntents" => pdDocument is PdDocumentModelAdapter documentAdapter
                 ? documentAdapter.GetLinkedObjects("outputIntents").ToList()
                 : [],
+            "ICCOutputProfile" => pdDocument is PdDocumentModelAdapter outputProfileDocument
+                ? outputProfileDocument.GetLinkedObjects("outputIntents")
+                    .SelectMany(outputIntents => outputIntents.GetLinkedObjects("outputIntents"))
+                    .SelectMany(outputIntent => outputIntent.GetLinkedObjects("destProfile"))
+                    .ToList()
+                : [],
+            "ICCInputProfile" => CreateIccInputContexts(document),
+            "JPEG2000" => CreateJpeg2000Contexts(document),
+            "CMapFile" => CreateCMapFileContexts(document),
+            "Glyph" => CreateGlyphContexts(document),
+            "PDAction" or "PDGoToAction" or "PDNamedAction" or "PDAdditionalActions" =>
+                CreateActionContexts(objectName, document),
+            "PDAcroForm" or "PDFormField" or "PDTextField" or "PDSignatureField" =>
+                CreateFormContexts(objectName, document),
+            "PDExtGState" or "PDHalftone" or "PDGroup" =>
+                CreateResourceContexts(objectName, document),
+            "PDOCConfig" or "PDPerms" or "PDSignature" or "PDSigRef" or "PDOutline" =>
+                CreateCatalogObjectContexts(objectName, document),
+            "PD3DStream" or "PDMediaClip" =>
+                CreateAnnotationMediaContexts(objectName, document),
             "PDEncryption" => GetEncryptionContexts(document),
             "PDPage" => document.Pages
-                .Select((page, index) => (IModelObject)new PdPageModelAdapter(page, document, index))
+                .Select((page, index) => (IModelObject) new PdPageModelAdapter(page, document, index))
                 .ToList(),
-            "PDAnnot" => document.Pages
-                .SelectMany(page => page.GetAnnotations(document))
-                .Select(annotation => (IModelObject)new PdAnnotModelAdapter(annotation, document))
-                .ToList(),
-            "PDLinkAnnot" => document.Pages
-                .SelectMany(page => page.GetAnnotations(document))
-                .Where(annotation => annotation.GetName("Subtype") == "Link")
-                .Select(annotation => (IModelObject)new PdLinkAnnotModelAdapter(annotation, document))
-                .ToList(),
+            "PDColorSpace" or "PDCalGray" or "PDCalRGB" or "PDDeviceCMYK" or
+                "PDDeviceGray" or "PDDeviceRGB" or "PDDeviceN" or "PDICCBased" or
+                "PDICCBasedCMYK" or "PDIndexed" or "PDLab" or "PDPattern" or "PDSeparation" =>
+                CreateColorSpaceContexts(objectName, document),
+            "PDAnnot" or "PDMarkupAnnot" or "PDFileAttachmentAnnot" or "PDInkAnnot"
+                or "PDRubberStampAnnot" or "PDWidgetAnnot" or "PDLinkAnnot" or "PD3DAnnot"
+                or "PDMovieAnnot" or "PDPopupAnnot" or "PDPrinterMarkAnnot" or "PDRichMediaAnnot"
+                or "PDScreenAnnot" or "PDSoundAnnot" or "PDTrapNetAnnot" or "PDWatermarkAnnot" =>
+                document.Pages
+                    .SelectMany(page => page.GetAnnotations(document))
+                    .Select(annotation => PdAnnotModelAdapter.CreateForParserValue(annotation, document))
+                    .Where(annotation =>
+                        objectName == "PDAnnot" ||
+                        annotation.GetObjectType() == objectName ||
+                        annotation.GetSuperTypes().Contains(objectName, StringComparer.Ordinal))
+                    .ToList(),
             "PDDestination" => document.Pages
                 .SelectMany(page => page.GetAnnotations(document))
                 .Where(annotation => annotation.GetName("Subtype") == "Link")
-                .Select(annotation => new PdLinkAnnotModelAdapter(annotation, document))
+                .Select(annotation => (PdLinkAnnotModelAdapter)
+                    PdAnnotModelAdapter.CreateForParserValue(annotation, document))
                 .SelectMany(link => link.GetLinkedObjects("Dest"))
                 .ToList(),
             "PDContentStream" => document.Pages
                 .SelectMany(page => page.GetContents(document))
-                .Select(stream => (IModelObject)new PdContentStreamModelAdapter(stream))
+                .Select(stream => (IModelObject) new PdContentStreamModelAdapter(stream))
                 .ToList(),
             "PDInlineImage" => document.Pages
                 .SelectMany(page => page.GetContents(document))
@@ -217,16 +247,20 @@ public static class VeraPdfValidator
             "PDResources" => document.Pages
                 .Select(page => page.GetResources(document))
                 .Where(resources => resources is not null)
-                .Select(resources => (IModelObject)new PdResourcesModelAdapter(resources!, document))
+                .Select(resources => (IModelObject) new PdResourcesModelAdapter(resources!, document))
                 .ToList(),
-            "PDFont" or "PDType1Font" or "PDTrueTypeFont" =>
+            "PDFont" or "PDSimpleFont" or "PDType1Font" or "PDTrueTypeFont" or
+                "PDType3Font" or "PDType0Font" or "PDCIDFont" =>
                 document.Pages
                     .Select(page => page.GetResources(document))
                     .Where(resources => resources is not null)
                     .SelectMany(resources => resources!.GetFontNames()
                         .Select(name => resources.GetFont(name, document))
                         .Where(font => font is not null)
-                        .Select(font => (IModelObject)new PdFontModelAdapter(font!, document)))
+                        .Select(font => PdFontModelAdapter.FromParserValue(font!, document))
+                        .Where(font =>
+                            font.GetObjectType() == objectName ||
+                            font.GetSuperTypes().Contains(objectName, StringComparer.Ordinal)))
                     .ToList(),
             "PDXObject" or "PDXImage" or "PDXForm" =>
                 document.Pages
@@ -264,6 +298,331 @@ public static class VeraPdfValidator
         };
     }
 
+    private static List<IModelObject> CreateFormContexts(string objectName, PdfDocument document)
+    {
+        if (!document.Catalog.Dictionary.TryGetValue("AcroForm", out var formValue) ||
+            document.Reader.ResolveDictionary(formValue) is not { } form)
+            return [];
+        var acroForm = new PdAcroFormModelAdapter(form, document.Reader);
+        if (objectName == "PDAcroForm")
+            return [acroForm];
+
+        var fields = acroForm.GetLinkedObjects("formFields");
+        var result = new List<IModelObject>();
+        var pending = new Queue<IModelObject>(fields);
+        while (pending.Count > 0)
+        {
+            var field = pending.Dequeue();
+            result.Add(field);
+            foreach (var kid in field.GetLinkedObjects("Kids"))
+                pending.Enqueue(kid);
+        }
+
+        return result
+            .Where(field =>
+                field.GetObjectType() == objectName ||
+                field.GetSuperTypes().Contains(objectName, StringComparer.Ordinal))
+            .ToList();
+    }
+
+    private static List<IModelObject> CreateResourceContexts(string objectName, PdfDocument document)
+    {
+        var result = new List<IModelObject>();
+        foreach (var page in document.Pages)
+        {
+            var resources = page.GetResources(document);
+            if (resources is null)
+                continue;
+            if (objectName == "PDGroup")
+            {
+                if (page.Dictionary.TryGetValue("Group", out var groupValue) &&
+                    document.Reader.ResolveDictionary(groupValue) is { } group)
+                    result.Add(new PdGroupModelAdapter(group, document.Reader));
+                continue;
+            }
+
+            if (!resources.Dictionary.TryGetValue("ExtGState", out var value))
+                continue;
+            var dictionary = document.Reader.ResolveDictionary(value);
+            if (dictionary is null)
+                continue;
+            if (objectName == "PDExtGState")
+            {
+                foreach (var entry in dictionary.Entries.Values)
+                    if (document.Reader.ResolveDictionary(entry) is { } state)
+                        result.Add(new PdExtGStateModelAdapter(state, document.Reader));
+            }
+            else
+            {
+                foreach (var entry in dictionary.Entries.Values)
+                {
+                    var resolvedEntry = document.Reader.ResolveReference(entry);
+                    var state = resolvedEntry as CosDictionary;
+                    if (state?.TryGetValue("HT", out var htValue) == true)
+                        result.Add(new PdHalftoneModelAdapter(
+                            document.Reader.ResolveReference(htValue) ?? htValue,
+                            document.Reader));
+                }
+            }
+        }
+
+        return result;
+    }
+
+    private static List<IModelObject> CreateCatalogObjectContexts(string objectName, PdfDocument document)
+    {
+        var result = new List<IModelObject>();
+        if (objectName == "PDOCConfig")
+        {
+            if (document.Catalog.Dictionary.TryGetValue("OCProperties", out var ocValue) &&
+                document.Reader.ResolveDictionary(ocValue) is { } oc)
+            {
+                if (oc.TryGetValue("D", out var defaultValue) &&
+                    document.Reader.ResolveDictionary(defaultValue) is { } defaultConfig)
+                    result.Add(new PdOcConfigModelAdapter(defaultConfig, document.Reader));
+                if (oc.TryGetValue("Configs", out var configsValue) &&
+                    document.Reader.ResolveReference(configsValue) is CosArray configs)
+                    foreach (var item in configs.Values)
+                        if (document.Reader.ResolveDictionary(item) is { } config)
+                            result.Add(new PdOcConfigModelAdapter(config, document.Reader));
+            }
+        }
+        else if (objectName == "PDPerms")
+        {
+            if (document.Catalog.Dictionary.TryGetValue("Perms", out var permsValue) &&
+                document.Reader.ResolveDictionary(permsValue) is { } perms)
+                result.Add(new PdPermsModelAdapter(perms));
+        }
+        else if (objectName is "PDSignature" or "PDSigRef")
+        {
+            foreach (var field in GetFormFields(document))
+            {
+                var ft = field.TryGetValue("FT", out var ftValue)
+                    ? document.Reader.ResolveReference(ftValue) as CosName
+                    : null;
+                if (ft?.Text != "Sig" || !field.TryGetValue("V", out var signatureValue) ||
+                    document.Reader.ResolveDictionary(signatureValue) is not { } signature)
+                    continue;
+                if (objectName == "PDSignature")
+                    result.Add(new PdSignatureModelAdapter(signature, document.Reader));
+                else if (signature.TryGetValue("Reference", out var refsValue) &&
+                         document.Reader.ResolveReference(refsValue) is CosArray refs)
+                    foreach (var item in refs.Values)
+                        if (document.Reader.ResolveDictionary(item) is { } reference)
+                            result.Add(new PdSigRefModelAdapter(reference, document.Reader));
+            }
+        }
+        else if (objectName == "PDOutline")
+        {
+            if (document.Catalog.Dictionary.TryGetValue("Outlines", out var outlinesValue) &&
+                document.Reader.ResolveDictionary(outlinesValue) is not null)
+                result.Add(new PdGenericModelAdapter("PDOutline", document.Reader.ResolveDictionary(outlinesValue)!, document.Reader));
+        }
+
+        return result;
+    }
+
+    private static IReadOnlyList<CosDictionary> GetFormFields(PdfDocument document)
+    {
+        if (!document.Catalog.Dictionary.TryGetValue("AcroForm", out var formValue) ||
+            document.Reader.ResolveDictionary(formValue) is not { } form ||
+            !form.TryGetValue("Fields", out var fieldsValue) ||
+            document.Reader.ResolveReference(fieldsValue) is not CosArray fields)
+            return [];
+        var result = new List<CosDictionary>();
+        foreach (var item in fields.Values)
+            if (document.Reader.ResolveDictionary(item) is { } field)
+                result.Add(field);
+        return result;
+    }
+
+    private static List<IModelObject> CreateIccInputContexts(PdfDocument document)
+    {
+        var result = new List<IModelObject>();
+        foreach (var page in document.Pages)
+        {
+            var resources = page.GetResources(document);
+            if (resources is null ||
+                !resources.Dictionary.TryGetValue("ColorSpace", out var value) ||
+                document.Reader.ResolveDictionary(value) is not { } colorSpaces)
+                continue;
+            foreach (var colorSpaceValue in colorSpaces.Entries.Values)
+            {
+                var colorSpace = PdColorSpaceModelAdapter.CreateForParserValue(
+                    colorSpaceValue, document.Reader, resources);
+                if (colorSpace is not null)
+                    result.AddRange(colorSpace.GetLinkedObjects("iccProfile"));
+            }
+        }
+
+        return result;
+    }
+
+    private static List<IModelObject> CreateJpeg2000Contexts(PdfDocument document)
+    {
+        var result = new List<IModelObject>();
+        foreach (var page in document.Pages)
+        {
+            var resources = page.GetResources(document);
+            if (resources is null)
+                continue;
+            var resourceAdapter = new PdResourcesModelAdapter(resources, document);
+            foreach (var xobject in resourceAdapter.GetLinkedObjects("XObjects"))
+                result.AddRange(xobject.GetLinkedObjects("jpxStream"));
+        }
+
+        return result;
+    }
+
+    private static List<IModelObject> CreateCMapFileContexts(PdfDocument document)
+    {
+        var result = new List<IModelObject>();
+        foreach (var page in document.Pages)
+        {
+            var resources = page.GetResources(document);
+            if (resources is null)
+                continue;
+            foreach (var fontName in resources.GetFontNames())
+            {
+                var font = resources.GetFont(fontName, document);
+                if (font is null)
+                    continue;
+                var fontAdapter = PdFontModelAdapter.FromParserValue(font, document);
+                foreach (var cmap in fontAdapter.GetLinkedObjects("Encoding"))
+                    result.AddRange(cmap.GetLinkedObjects("embeddedFile"));
+            }
+        }
+
+        return result;
+    }
+
+    private static List<IModelObject> CreateGlyphContexts(PdfDocument document)
+    {
+        var result = new List<IModelObject>();
+        foreach (var page in document.Pages)
+        {
+            foreach (var stream in page.GetContents(document))
+            {
+                var adapter = new PdContentStreamModelAdapter(stream);
+                foreach (var operatorObject in adapter.GetLinkedObjects("operators"))
+                    result.AddRange(operatorObject.GetLinkedObjects("usedGlyphs"));
+            }
+        }
+
+        return result;
+    }
+
+    private static List<IModelObject> CreateAnnotationMediaContexts(string objectName, PdfDocument document)
+    {
+        var result = new List<IModelObject>();
+        foreach (var page in document.Pages)
+        {
+            foreach (var annotation in page.GetAnnotations(document))
+            {
+                if (objectName == "PD3DStream" &&
+                    annotation.GetName("Subtype") == "3D" &&
+                    annotation.Dictionary.TryGetValue("3DD", out var streamValue) &&
+                    document.Reader.ResolveDictionary(streamValue) is { } stream)
+                    result.Add(new Pd3DStreamModelAdapter(stream, document.Reader));
+                if (objectName == "PDMediaClip")
+                {
+                    if (annotation.Dictionary.TryGetValue("A", out var actionValue) &&
+                        document.Reader.ResolveDictionary(actionValue) is { } action &&
+                        action.TryGetValue("C", out var clipValue) &&
+                        document.Reader.ResolveDictionary(clipValue) is { } clip)
+                        result.Add(new PdMediaClipModelAdapter(clip, document.Reader));
+                }
+            }
+        }
+
+        return result;
+    }
+
+    private static List<IModelObject> CreateActionContexts(string objectName, PdfDocument document)
+    {
+        var additionalActions = new List<IModelObject>();
+        var pendingActions = new Queue<IModelObject>();
+
+        foreach (var page in document.Pages)
+        {
+            var pageAdapter = new PdPageModelAdapter(page, document, 0);
+            AddAdditionalActions(pageAdapter, additionalActions, pendingActions);
+            foreach (var annotation in page.GetAnnotations(document))
+            {
+                var annotationAdapter = PdAnnotModelAdapter.CreateForParserValue(annotation, document);
+                foreach (var action in annotationAdapter.GetLinkedObjects("A"))
+                    pendingActions.Enqueue(action);
+                AddAdditionalActions(annotationAdapter, additionalActions, pendingActions);
+            }
+        }
+
+        if (document.Catalog.Dictionary.TryGetValue("OpenAction", out var openActionValue) &&
+            document.Reader.ResolveDictionary(openActionValue) is { } openAction &&
+            openAction.TryGetValue("S", out var actionType) &&
+            document.Reader.ResolveReference(actionType) is CosName)
+        {
+            pendingActions.Enqueue(PdActionModelAdapter.FromParserValue(openAction, document.Reader));
+        }
+
+        var actions = new List<IModelObject>();
+        var visited = new HashSet<CosDictionary>(ReferenceEqualityComparer.Instance);
+        while (pendingActions.Count > 0)
+        {
+            var action = pendingActions.Dequeue();
+            if (action is not PdActionModelAdapter adapter || !visited.Add(adapter.Dictionary))
+                continue;
+            actions.Add(adapter);
+            foreach (var next in adapter.GetLinkedObjects("Next"))
+                pendingActions.Enqueue(next);
+        }
+
+        var contexts = objectName == "PDAdditionalActions"
+            ? additionalActions
+            : actions;
+        return contexts
+            .Where(context =>
+                context.GetObjectType() == objectName ||
+                context.GetSuperTypes().Contains(objectName, StringComparer.Ordinal))
+            .ToList();
+    }
+
+    private static void AddAdditionalActions(
+        IModelObject parent,
+        ICollection<IModelObject> additionalActions,
+        Queue<IModelObject> pendingActions)
+    {
+        foreach (var actions in parent.GetLinkedObjects("AA"))
+        {
+            additionalActions.Add(actions);
+            foreach (var action in actions.GetLinkedObjects("Actions"))
+                pendingActions.Enqueue(action);
+        }
+    }
+
+    private static List<IModelObject> CreateColorSpaceContexts(string objectName, PdfDocument document)
+    {
+        return document.Pages
+            .Select(page => page.GetResources(document))
+            .Where(resources => resources is not null)
+            .SelectMany(resources =>
+            {
+                if (!resources!.Dictionary.TryGetValue("ColorSpace", out var value) ||
+                    document.Reader.ResolveDictionary(value) is not { } colorSpaces)
+                    return Enumerable.Empty<IModelObject>();
+                return colorSpaces.Entries.Values
+                    .Select(value => PdColorSpaceModelAdapter.CreateForParserValue(
+                        value,
+                        document.Reader,
+                        resources))
+                    .OfType<IModelObject>();
+            })
+            .Where(colorSpace =>
+                objectName == "PDColorSpace" ||
+                colorSpace.GetObjectType() == objectName ||
+                colorSpace.GetSuperTypes().Contains(objectName, StringComparer.Ordinal))
+            .ToList();
+    }
+
     private static List<IModelObject> CreateGenericContexts(string objectName, PdfDocument document)
     {
         if (!PdGenericModelAdapter.IsKnownObjectType(objectName))
@@ -278,6 +637,7 @@ public static class VeraPdfValidator
             if (resolved is not null)
                 pending.Enqueue(resolved);
         }
+
         while (pending.Count > 0)
         {
             var value = pending.Dequeue();
@@ -306,9 +666,11 @@ public static class VeraPdfValidator
                             if (entry is not null)
                                 pending.Enqueue(entry);
                     }
+
                     break;
             }
         }
+
         return result;
     }
 
@@ -417,6 +779,7 @@ public static class VeraPdfValidator
         {
             return [];
         }
+
         IModelObject identification = isPdfA
             ? PdfaIdentificationModelAdapter.FromPacket(packets)
             : PdfuaIdentificationModelAdapter.FromPacket(packets);
@@ -438,6 +801,7 @@ public static class VeraPdfValidator
                 AddDescendants(child, result);
             }
         }
+
         if (objectName == "PDStructElem")
             return result;
 
@@ -504,14 +868,14 @@ public static class VeraPdfValidator
         };
         if (objectName == "SEMarkedContent")
             return result.Where(item => item is PdStructElemModelAdapter elem &&
-                elem.GethasContentItems() == true).ToList();
+                                        elem.GethasContentItems() == true).ToList();
         if (structureType is null)
             return objectName is "SETableCell" or "SETD" or "SETH"
                 ? result.Where(item => item is IPDStructElem elem &&
-                    elem.GetvalueS() is "TD" or "TH").ToList()
+                                       elem.GetvalueS() is "TD" or "TH").ToList()
                 : result;
         return result.Where(item => item is IPDStructElem elem &&
-            elem.GetvalueS() == structureType).ToList();
+                                    elem.GetvalueS() == structureType).ToList();
     }
 
     private static void AddDescendants(IModelObject node, List<IModelObject> result)

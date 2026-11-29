@@ -22,4 +22,8 @@
     <ProjectReference Include="..\..\src\VeraPdf.Parser.Core\VeraPdf.Parser.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Update="Fixtures\Phase2\**\*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

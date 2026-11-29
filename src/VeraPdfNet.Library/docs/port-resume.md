@@ -388,9 +388,20 @@ boundaries and application-integration constraints.
 - Completed: compatibility inventory, xref/object-stream boundary hardening,
   string/array expression constructs, AND/OR operand consumption, native
   structure-element traversal, table/list subtype routing and executable
-  rule-object coverage reporting and catalog XMP package contexts.
-- Next: add PDF/A/PDF/UA identification contexts, marked-content semantics and
-  remaining structure/parser/security gaps.
+  rule-object coverage reporting, catalog XMP package contexts, PDF/A/PDF/UA
+  identification contexts, and BMC/BDC/EMC generated contract instances with
+  tag, direct/named property, `/Lang`, `/ActualText` and `/Alt` string links.
+  Nested scopes now propagate `/ActualText` and `/Alt` entry-presence to `Tj`,
+  `TJ`, `'` and `"` glyphs, preserve `TJ` spacing arrays, and restore the
+  enclosing scope at `EMC`. Literal and hex content-string operands use the
+  native PDFDocEncoding/BOM decoder; `Tj.showString` preserves its COS string
+  syntax metadata.
+- Completed: Phase 2's native parser gate, including qpdf 12.4.2 cross-checked
+  fixtures for classic/stream xrefs, compressed objects, incremental revisions,
+  R=5/R=6 encryption and malformed offsets/object headers. Fixture provenance
+  and hashes are in the parser test fixture README. Broader corpus parity stays
+  in Phase 11.
+- Next: font/CMap-aware glyph decoding and complete marked-content semantics.
 
 ## CMap/glyph checkpoint
 
@@ -399,9 +410,11 @@ boundaries and application-integration constraints.
 
 ## Security checkpoint
 
-- Completed: encrypted-state and malformed Encrypt classification.
-- Remaining: implement password authentication and RC4/AES stream decryption,
-  or return explicit unsupported behavior for every encrypted PDF path.
+- Completed: encrypted-state and malformed Encrypt classification; Standard
+  security-handler R=2–6 password authentication and RC4/AESV2/AESV3 decryption
+  paths, with focused user/owner string- and stream-decryption tests.
+- Completed: qpdf-cross-checked R=5/R=6 AESV3 fixtures validate both user and
+  owner passwords. Non-Standard security handlers remain unsupported.
 
 ## Known limitations to preserve
 

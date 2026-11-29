@@ -36,9 +36,14 @@ The baseline currently verifies:
 - object-scoped profile variables and native COS object-context traversal;
 - deferred-rule ordering, profile tag filtering and fail/display limits;
 - malformed and boundary inputs documented by focused tests and static TSV fixtures.
-- native R=2, R=3 RC4 and R=4 AESV2 encrypted-string differential fixtures;
+- native R=2, R=3 RC4 and R=4 AESV2 encrypted-string known-password tests,
+  plus R=5/6 AESV3 user/owner string and stream tests;
+- qpdf 12.4.2 cross-checked parser fixtures cover traditional and streamed
+  xrefs, object streams, incremental revisions, R=5/R=6 encryption, malformed
+  startxref offsets and mismatched indirect-object headers; see the fixture
+  README for reference outcomes and SHA-256 hashes;
 - the full-port corpus manifest is valid and native-only; external Java
-  differential result provenance is not inferred from native fixture names.
+  differential result provenance is not inferred from these fixtures.
 
 The baseline now includes bounded real-PDF rule execution, feature extraction,
 XMP repair, policy and processing/report behavior. It does **not** claim

@@ -57,7 +57,10 @@ before the first stable package release.
 
 ## Known preview limitations
 
-- Password and RC4/AES PDF security are not implemented.
+- Standard PDF security-handler revisions R=2–6 support password
+  authentication and RC4/AESV2/AESV3 decryption. Custom security handlers and
+  non-Standard handlers are not supported. qpdf-cross-checked R=5/R=6
+  AESV3 fixtures are included in the Phase 2 parser fixture set.
 - DCT, JPX, and JBIG2 stream encoding needs external format support.
 - Incremental save is not implemented; use `PdfDocument.SaveAs`.
 - CFF/OpenType layout and full font outlines are not complete.

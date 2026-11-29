@@ -102,8 +102,8 @@ incomplete model traversal.
 | Phase | Status | Remaining work |
 |---|---|---|
 | 1. Contract and package baseline | Complete for native supported scope | Public NuGet publication and external consumer validation |
-| 2. Native parser foundation | Complete for native supported scope | R=5/6 and differential reference-corpus coverage |
-| 3. Model and object graph | Partial | Specialized font, image, annotation, structure and external-model adapters |
+| 2. Native parser foundation | Complete for native supported scope | External veraPDF/ISO corpus parity remains in Phase 11 |
+| 3. Model and object graph | Complete for native supported scope | Remaining reference-corpus/conformance gaps remain in Phase 11; explicit unknowns stay documented |
 | 4. Profiles and native expression engine | Partial | Complete JavaScript-compatible grammar, execution budgets and expression differential fixtures |
 | 5. Rule execution and model traversal | Partial | Complete profile traversal, all bundled rules and reference-corpus parity |
 | 6. XMP, RDF and extension schemas | Partial | Full RDF normalization, remaining serializers and profile-specific type gaps |
@@ -140,36 +140,116 @@ Gate:
 
 **Status: Complete for the native supported scope.** Native PDF header, xref,
 xref streams, object streams, incremental revisions, stream decoding,
-malformed bounds and R=2–4 Standard security behavior are implemented with
-focused tests.
+malformed bounds and Standard security-handler revisions R=2–6 are implemented
+with focused tests and qpdf 12.4.2 cross-checked fixtures. This bounded fixture
+set closes the Phase 2 gate; it does not establish full veraPDF/ISO
+reference-corpus parity, which remains tracked in Phase 11.
 
 - Complete PDF header, xref, incremental revisions, object streams and streams.
-- Complete encryption detection, password handling and supported decryption.
+- Complete encryption detection, password handling and supported R=2–6
+  Standard security-handler decryption, including AES-256 AESV3.
 - Complete malformed, boundary, offset and resource-limit behavior.
-- Complete pages, catalog, resources, content streams, structures and annotations.
+- Parse and expose catalog, pages, resources, content streams, structures and
+  annotations within the native supported scope.
 
 Gate:
 
-- differential parser fixtures cover traditional xref, xref streams, object
-  streams, incremental updates, encryption and malformed objects;
-- every parser failure has a typed exception or explicit result.
+- qpdf-cross-checked fixtures cover traditional xref, xref streams, object
+  streams, incremental updates, R=5/R=6 encryption and malformed startxref and
+  indirect-object headers;
+- failures in the supported parser paths surface as typed exceptions or
+  explicit results.
+
+Progress: R=2–6 user and owner password authentication, `/Perms` validation
+and RC4/AESV2/AESV3 string/stream decryption pass focused tests; qpdf 12.4.2
+fixtures independently cross-check the R=5 and R=6 paths. qpdf-checked parser
+fixtures cover classic and streamed xrefs, compressed objects, incremental
+revisions, and explicit rejection of malformed offsets/object headers.
+The fixture provenance, reference outcomes and SHA-256 hashes are recorded in
+`src/VeraPdfNet.Parser/tests/VeraPdf.Parser.Tests/Fixtures/Phase2/README.md`.
+Broader conformance-corpus parity remains a Phase 11 task.
 
 ### Phase 3: Model and object graph
 
-**Status: Partial.** Core COS/PD, encryption, simple-font, link/destination,
-inline-image, output-intent and structure adapters exist. Specialized and
-external model families remain incomplete.
+**Status: Complete for the native supported scope.** Core COS/PD, encryption, simple-font, link/destination,
+inline-image, output-intent, structure, PDF/A/PDF/UA identification, and
+BMC/BDC/EMC operators implement their generated operator contracts and expose
+name-valued `tag` links. Direct BDC property dictionaries are exposed as COS
+dictionaries; direct dictionaries and page `/Resources/Properties` name
+references are exposed as `CosDict`. String-valued `/Lang` entries are exposed
+as `CosLang`, and `/ActualText` and `/Alt` strings are exposed through their
+typed COS links. Nested BMC/BDC scopes propagate `/ActualText` and `/Alt`
+entry-presence to glyphs from `Tj`, `TJ`, `'`, and `"` operators, preserving
+the `TJ` string/spacing array, and restore the enclosing scope at `EMC`.
+Content-string operands use PDFDocEncoding and supported BOM decoding rather
+than byte-wise Latin-1. Font/CMap-aware glyph decoding and complete
+marked-content interpretation remain incomplete. Image XObjects expose links
+to valid alternate image streams, rendering-intent names and JPXDecode streams;
+JPX box metadata remains unknown without a JPEG 2000 parser. `Tj` operands also preserve
+their original COS string syntax and expose the generated `showString` link.
 
 - Complete `VeraPdf.Model.Core` contracts for COS, PD, SE/SA, operators and
   external resources.
 - Complete exact scalar, link, null, object-key and inheritance semantics.
 - Complete PDF documents, fonts, CMaps, images, forms, annotations and structure.
 - Generate model contracts from `.mdl` declarations and verify without Java runtime.
+- Expose marked-content tag operands through the model's `tag` link as `CosName`;
+  missing or non-name operands remain absent.
+- Preserve direct BDC property dictionaries as COS dictionary operands and
+  expose them through `properties`; resolve named properties through the page's
+  inherited resource dictionary. Expose string `/Lang` values as `CosLang` and
+  string `/ActualText` and `/Alt` values through their typed links; leave missing
+  or non-string values absent. Track nested BMC/BDC entry-presence for `Tj`
+  glyphs from `Tj`, `TJ`, `'`, and `"`, preserving the `TJ` specialStrings
+  array and restoring scope at `EMC`; decode content strings with the native
+  PDF string decoder and expose `Tj.showString` with its original COS string
+  metadata. Font/CMap-aware glyph decoding and complete marked-content
+  interpretation remain outstanding. Instantiate each as its generated
+  operator contract type.
 
 Gate:
 
 - every profile object family used by supported rules has a native adapter;
 - missing model evidence remains null/Unknown, never fabricated.
+
+Progress: Added concrete Type 1, TrueType, Type 3, Type 0 and CID font
+adapters, including embedded font programs and recursive CMap links with cycle
+protection. Image XObjects now expose subtype-specific soft-mask and image-mask
+links when the referenced object is an image; non-image `/Mask` values remain
+unlinked. Tests cover both mask links alongside the earlier composite-font
+fixtures. The next image increment exposes only valid image entries from
+`/Alternates`, valid `/Intent` names as `CosRenderingIntent`, and
+`/jpxStream` when an actual image stream declares `/JPXDecode` in its filter
+chain. The `JPEG2000` adapter reports box-derived values as unknown because the
+native parser does not inspect JP2 boxes. Annotation subtype dispatch now
+exposes markup, file-attachment, ink, rubber-stamp, widget, link, 3D, movie,
+popup, printer-mark, rich-media, screen, sound, trap-net and watermark model
+contracts from page annotation contexts. Evidence-backed `/RC`, `/FS`,
+`/AFRelationship`, `/Name` and inherited widget `/TU`/field data are surfaced;
+unavailable field-widget state remains unknown without document resolution.
+Focused tests cover subtype dispatch and selected dictionary evidence. Image
+XObjects now expose `imageCS` for standard and named resource color spaces;
+resource aliases are resolved with cycle protection. Typed adapters cover
+DeviceGray/RGB/CMYK aliases, CalGray/CalRGB, Lab, Indexed, Separation,
+DeviceN, ICCBased and Pattern. Indexed base, Separation/DeviceN alternate,
+Separation colorant-name, DeviceN colorant-name and validated tint-transform
+function links, and ICC profile links are exposed when present.
+ICCBased adapters preserve indirect-reference identity and expose `/N`, ICC
+header device-class/color-space/version, and the raw-stream MD5 when the
+signature and header bounds are valid; ICC conformance and unparsed
+relationships remain unknown. Output intents expose their typed
+`ICCOutputProfile` link and the same bounded header evidence; profile validity
+remains unknown. Annotation and page additional-action dictionaries expose
+typed `PDAction`, `PDGoToAction`, `PDNamedAction` and `PDAdditionalActions`
+links; `Next` chains preserve subtypes and stop malformed cycles. Validator
+contexts include declared color-space resources, output-intent profiles and
+action dictionaries. Typed AcroForm/text/signature fields, ExtGState, page
+groups, halftones, optional-content configs, permissions, signatures,
+3D streams and media clips are now native contexts. ICC input/output profiles,
+JPEG2000, CMap files and glyph contexts are available with evidence-backed
+unknowns where native parsing is insufficient. This closes the Phase 3 gate
+for the documented native supported scope; reference-corpus and full ICC/JP2
+conformance parity remain Phase 11 work.
 
 ### Phase 4: Profiles and native expression engine
 

@@ -75,6 +75,17 @@ Phase 4 is complete for the native supported scope:
   array destinations provide a bounded `PDDestination` adapter.
 - Native content streams expose inline `BI`/`ID`/`EI` images with parameters,
   raw data length and `PDInlineImage` evidence.
+- `BMC` and `BDC` operators expose a name-valued `tag` link; non-name or missing
+  operands produce no link. Direct `BDC` property dictionaries are parsed as
+  COS dictionaries and exposed through `properties`; named properties resolve
+  through inherited page resource dictionaries. String-valued `/Lang` entries
+  are exposed as `CosLang`; missing names and non-dictionary property resources
+  produce no links. BMC/BDC/EMC instances implement their generated operator
+  contracts, and string-valued `/ActualText` and `/Alt` entries expose their
+  typed COS links. Nested BMC/BDC scopes propagate `/ActualText` and `/Alt`
+  entry-presence to `Tj` glyphs and restore the enclosing scope at `EMC`;
+  MCID interpretation, other text-show operators and full marked-content
+  semantics remain unsupported.
 - Catalog and document adapters expose native `OutputIntents` and
   `PDOutputIntent` identity, subtype, identifier and ICC-reference evidence.
 - Known model declarations outside specialized adapters use native dictionary/
@@ -161,8 +172,9 @@ Phase 8 is complete for the explicitly declared release scope:
 - Full solution build and test suites pass locally.
 - The local Parser and Library NuGet preview packages build and contain their
   native assemblies and declared license/documentation resources.
-- Native R=2, R=3 RC4 and R=4 AESV2 known-password fixtures pass with
-  correct and incorrect password outcomes.
+- Native R=2, R=3 RC4, R=4 AESV2, and R=5/6 AESV3 known-password fixtures pass
+  for supported string/stream paths, including AES-256 user/owner
+  authentication and incorrect-password outcomes.
 - NuGet package project entries retain licenses and Phase 1–8 documentation.
 - No complete WCAG, PDF/UA or reference-corpus implementation is claimed.
 
@@ -256,12 +268,18 @@ Marked-content increment completed:
   dictionary/K content evidence;
 - tagged state, parent tags, language inheritance and Artifact classification
   are preserved rather than inferred from visual content;
-- full BMC/BDC/EMC operator parsing remains a separate parser workstream.
+- BMC/BDC/EMC operators are parsed and adapted; nested `/ActualText` and `/Alt`
+  presence propagates to `Tj`, `TJ`, `'` and `"` glyphs and restores at `EMC`;
+- `TJ` preserves its heterogeneous string/spacing array in `specialStrings`;
+- content-string operands use native PDFDocEncoding and supported BOM decoding;
+- `Tj` implements its generated interface and exposes `showString` as a COS
+  string, retaining literal/hex syntax metadata;
+- complete marked-content semantics remain unsupported.
 
 CMap/glyph increment completed:
 
 - CMap parser retains code spaces, CID and Unicode mappings/ranges.
-- Native glyph adapter preserves widths, presence, Unicode, PUA and
+- Native glyph adapter preserves widths, presence, decoded Unicode, PUA and
   ActualText/Alt/real-content evidence as nullable values.
 - Missing mappings remain unknown rather than zero or invented text.
 
