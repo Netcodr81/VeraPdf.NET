@@ -83,7 +83,11 @@ public static class VeraPdfValidator
                 {
                     try
                     {
-                        status = RuleExpressionEvaluator.Evaluate(rule.Test ?? "false", context, ruleVariables)
+                        status = RuleExpressionEvaluator.Evaluate(
+                            rule.Test ?? "false",
+                            context,
+                            ruleVariables,
+                            configuration.MaxExpressionOperations)
                             ? AssertionStatus.Passed
                             : AssertionStatus.Failed;
                     }
@@ -110,7 +114,11 @@ public static class VeraPdfValidator
                                 string? value = null;
                                 try
                                 {
-                                    var evaluated = RuleExpressionEvaluator.Evaluate(argument.Expression, context, ruleVariables);
+                                    var evaluated = RuleExpressionEvaluator.Evaluate(
+                                        argument.Expression,
+                                        context,
+                                        ruleVariables,
+                                        configuration.MaxExpressionOperations);
                                     value = evaluated.ToString();
                                 }
                                 catch

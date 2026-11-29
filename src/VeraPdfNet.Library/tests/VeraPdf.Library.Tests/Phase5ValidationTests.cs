@@ -28,7 +28,7 @@ public class Phase5ValidationTests
 
         using var input = new MemoryStream(Encoding.ASCII.GetBytes(CreatePdf()));
         var result = VeraPdfValidator.Validate(input, profile,
-            new ValidatorConfiguration { RecordPasses = true });
+            new ValidatorConfiguration {RecordPasses = true});
 
         Assert.True(result.IsCompliant,
             string.Join(" | ", result.Assertions.Select(assertion =>
@@ -55,7 +55,7 @@ public class Phase5ValidationTests
 
         using var input = new MemoryStream(Encoding.ASCII.GetBytes(CreatePdf()));
         var result = VeraPdfValidator.Validate(input, profile,
-            new ValidatorConfiguration { RecordPasses = true });
+            new ValidatorConfiguration {RecordPasses = true});
 
         Assert.False(result.IsCompliant);
         Assert.Contains(result.Assertions, assertion => assertion.Status == AssertionStatus.Failed);
@@ -81,11 +81,62 @@ public class Phase5ValidationTests
 
         using var input = new MemoryStream(Encoding.ASCII.GetBytes(CreatePdf()));
         var result = VeraPdfValidator.Validate(input, profile,
-            new ValidatorConfiguration { RecordPasses = true });
+            new ValidatorConfiguration {RecordPasses = true});
 
-        Assert.True(result.IsCompliant);
+        Assert.True(result.IsCompliant,
+            string.Join(" | ", result.Assertions.Select(assertion =>
+                $"{assertion.Status}: {assertion.Message}")));
         Assert.Equal(5, result.Assertions.Count);
         Assert.All(result.Assertions, assertion => Assert.Equal(AssertionStatus.Passed, assertion.Status));
+    }
+
+    [Fact]
+    public void NativeValidatorExecutesBitwiseArraysAndStrictEquality()
+    {
+        var profile = ValidationProfile.Create(
+            "TEST",
+            new ProfileDetails("Expression constructs", null, null, null),
+            "hash",
+            [
+                Rule("CosDocument", "(4 & 6) == 4", "bitwise and"),
+                Rule("CosDocument", "(4 | 1) == 5", "bitwise or"),
+                Rule("CosDocument", "[1, 2, 3].filter(x => x > 1).length == 2", "array literal"),
+                Rule("CosDocument", "1 === 1", "strict equality")
+            ],
+            []);
+
+        using var input = new MemoryStream(Encoding.ASCII.GetBytes(CreatePdf()));
+        var result = VeraPdfValidator.Validate(input, profile,
+            new ValidatorConfiguration {RecordPasses = true});
+
+        Assert.True(result.IsCompliant,
+            string.Join(" | ", result.Assertions.Select(assertion =>
+                $"{assertion.Status}: {assertion.Message}")));
+        Assert.Equal(4, result.Assertions.Count);
+        Assert.All(result.Assertions, assertion => Assert.Equal(AssertionStatus.Passed, assertion.Status));
+    }
+
+    [Fact]
+    public void NativeValidatorEnforcesExpressionOperationBudget()
+    {
+        var profile = ValidationProfile.Create(
+            "TEST",
+            new ProfileDetails("Expression budget", null, null, null),
+            "hash",
+            [Rule("CosDocument", "1 + 1 == 2", "budget")],
+            []);
+
+        using var input = new MemoryStream(Encoding.ASCII.GetBytes(CreatePdf()));
+        var result = VeraPdfValidator.Validate(input, profile,
+            new ValidatorConfiguration
+            {
+                RecordPasses = true,
+                MaxExpressionOperations = 1
+            });
+
+        Assert.Contains(result.Assertions,
+            assertion => assertion.Status == AssertionStatus.Unknown &&
+                         assertion.Message!.Contains("operation budget"));
     }
 
     [Fact]
@@ -104,7 +155,7 @@ public class Phase5ValidationTests
 
         using var input = new MemoryStream(Encoding.ASCII.GetBytes(CreatePdf()));
         var result = VeraPdfValidator.Validate(input, profile,
-            new ValidatorConfiguration { RecordPasses = true });
+            new ValidatorConfiguration {RecordPasses = true});
 
         Assert.True(result.IsCompliant);
         Assert.All(result.Assertions, assertion => Assert.Equal(AssertionStatus.Passed, assertion.Status));
@@ -125,7 +176,7 @@ public class Phase5ValidationTests
 
         using var input = new MemoryStream(Encoding.ASCII.GetBytes(CreatePdf()));
         var result = VeraPdfValidator.Validate(input, profile,
-            new ValidatorConfiguration { RecordPasses = true });
+            new ValidatorConfiguration {RecordPasses = true});
 
         Assert.True(result.IsCompliant);
         Assert.Equal(2, result.Assertions.Count);
@@ -145,7 +196,7 @@ public class Phase5ValidationTests
         var pdf = CreateEncryptedPdf();
         using var input = new MemoryStream(Encoding.ASCII.GetBytes(pdf));
         var result = VeraPdfValidator.Validate(input, profile,
-            new ValidatorConfiguration { RecordPasses = true });
+            new ValidatorConfiguration {RecordPasses = true});
 
         Assert.False(result.IsCompliant);
         Assert.Contains(result.Assertions,
@@ -190,11 +241,11 @@ public class Phase5ValidationTests
         var pdf = prefix + catalog + encrypt;
         var xrefOffset = Encoding.ASCII.GetByteCount(pdf);
         pdf += "xref\n0 3\n" +
-            "0000000000 65535 f \n" +
-            $"{Encoding.ASCII.GetByteCount(prefix):0000000000} 00000 n \n" +
-            $"{Encoding.ASCII.GetByteCount(prefix + catalog):0000000000} 00000 n \n" +
-            "trailer\n<< /Size 3 /Encrypt 2 0 R /Root 1 0 R >>\n" +
-            $"startxref\n{xrefOffset}\n%%EOF";
+               "0000000000 65535 f \n" +
+               $"{Encoding.ASCII.GetByteCount(prefix):0000000000} 00000 n \n" +
+               $"{Encoding.ASCII.GetByteCount(prefix + catalog):0000000000} 00000 n \n" +
+               "trailer\n<< /Size 3 /Encrypt 2 0 R /Root 1 0 R >>\n" +
+               $"startxref\n{xrefOffset}\n%%EOF";
         return pdf;
     }
 
@@ -213,6 +264,7 @@ public class Phase5ValidationTests
             offsets[index + 1] = Encoding.ASCII.GetByteCount(pdf.ToString());
             pdf.Append(objects[index]);
         }
+
         var xrefOffset = Encoding.ASCII.GetByteCount(pdf.ToString());
         pdf.Append("xref\n0 4\n0000000000 65535 f \n");
         for (var index = 1; index < offsets.Length; index++)

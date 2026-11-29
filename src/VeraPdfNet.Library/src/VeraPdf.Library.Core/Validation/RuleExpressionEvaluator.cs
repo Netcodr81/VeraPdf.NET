@@ -12,11 +12,20 @@ public interface IModelPropertyProvider
 
 internal static class RuleExpressionEvaluator
 {
+    private const int DefaultOperationBudget = 100_000;
+
     public static bool Evaluate(string expression, IModelObject model, IReadOnlyDictionary<string, object?>? variables = null)
+        => Evaluate(expression, model, variables, DefaultOperationBudget);
+
+    internal static bool Evaluate(
+        string expression,
+        IModelObject model,
+        IReadOnlyDictionary<string, object?>? variables,
+        int operationBudget)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(expression);
         ArgumentNullException.ThrowIfNull(model);
-        var parser = new Parser(expression, model, variables);
+        var parser = new Parser(expression, model, variables, operationBudget);
         var result = parser.ParseConditional();
         if (parser.Position < parser.Length)
             throw new NotSupportedException($"Unsupported expression syntax at '{parser.Remaining}'.");
@@ -36,12 +45,19 @@ internal static class RuleExpressionEvaluator
         private readonly string text;
         private readonly IModelObject model;
         private readonly Dictionary<string, object?> variables;
+        private readonly int operationBudget;
         private int position;
+        private int operations;
 
-        public Parser(string text, IModelObject model, IReadOnlyDictionary<string, object?>? variables)
+        public Parser(
+            string text,
+            IModelObject model,
+            IReadOnlyDictionary<string, object?>? variables,
+            int operationBudget = DefaultOperationBudget)
         {
             this.text = text;
             this.model = model;
+            this.operationBudget = operationBudget;
             this.variables = variables is null
                 ? new Dictionary<string, object?>(StringComparer.Ordinal)
                 : new Dictionary<string, object?>(variables, StringComparer.Ordinal);
@@ -64,6 +80,7 @@ internal static class RuleExpressionEvaluator
                 var whenFalse = ParseConditional();
                 return Truth(condition) ? whenTrue : whenFalse;
             }
+
             return condition;
         }
 
@@ -80,22 +97,56 @@ internal static class RuleExpressionEvaluator
                 else
                     left = Truth(ParseAnd());
             }
+
             return left;
         }
 
         private object? ParseAnd()
         {
-            var left = ParseEquality();
+            var left = ParseBitwiseOr();
             while (MatchWord("&&"))
             {
                 if (!Truth(left))
                 {
-                    ParseEquality();
+                    ParseBitwiseOr();
                     left = false;
                 }
                 else
-                    left = Truth(ParseEquality());
+                    left = Truth(ParseBitwiseOr());
             }
+
+            return left;
+        }
+
+        private object? ParseBitwiseOr()
+        {
+            var left = ParseBitwiseAnd();
+            while (true)
+            {
+                SkipWhitespace();
+                if (position >= text.Length || text[position] != '|' ||
+                    position + 1 < text.Length && text[position + 1] == '|')
+                    break;
+                position++;
+                left = BitwiseOr(left, ParseBitwiseAnd());
+            }
+
+            return left;
+        }
+
+        private object? ParseBitwiseAnd()
+        {
+            var left = ParseEquality();
+            while (true)
+            {
+                SkipWhitespace();
+                if (position >= text.Length || text[position] != '&' ||
+                    position + 1 < text.Length && text[position + 1] == '&')
+                    break;
+                position++;
+                left = BitwiseAnd(left, ParseEquality());
+            }
+
             return left;
         }
 
@@ -105,13 +156,18 @@ internal static class RuleExpressionEvaluator
             while (true)
             {
                 SkipWhitespace();
-                if (Match("=="))
+                if (Match("==="))
+                    left = StrictEqual(left, ParseComparison());
+                else if (Match("=="))
                     left = Equal(left, ParseComparison());
+                else if (Match("!=="))
+                    left = !StrictEqual(left, ParseComparison());
                 else if (Match("!="))
                     left = !Equal(left, ParseComparison());
                 else
                     break;
             }
+
             return left;
         }
 
@@ -127,6 +183,7 @@ internal static class RuleExpressionEvaluator
                 else if (Match(">")) left = Compare(left, ParseAdditive()) > 0;
                 else break;
             }
+
             return left;
         }
 
@@ -140,6 +197,7 @@ internal static class RuleExpressionEvaluator
                 else if (Match('-')) left = Subtract(left, ParseMultiplicative());
                 else break;
             }
+
             return left;
         }
 
@@ -154,6 +212,7 @@ internal static class RuleExpressionEvaluator
                 else if (Match('%')) left = Modulo(left, ParseUnary());
                 else break;
             }
+
             return left;
         }
 
@@ -169,6 +228,9 @@ internal static class RuleExpressionEvaluator
         private object? ParsePrimary()
         {
             SkipWhitespace();
+            if (position >= text.Length)
+                throw new NotSupportedException("Expression is missing an operand.");
+            Tick();
             if (Match('('))
             {
                 var value = ParseConditional();
@@ -176,6 +238,26 @@ internal static class RuleExpressionEvaluator
                 if (!Match(')')) throw new NotSupportedException("Expression is missing ')'.");
                 return value;
             }
+
+            if (Match('['))
+            {
+                var values = new List<object?>();
+                SkipWhitespace();
+                if (Match(']'))
+                    return FollowProperty(new ExpressionList(values));
+                while (true)
+                {
+                    values.Add(ParseConditional());
+                    SkipWhitespace();
+                    if (Match(']'))
+                        break;
+                    if (!Match(','))
+                        throw new NotSupportedException("Array literal is missing ',' or ']'.");
+                }
+
+                return FollowProperty(new ExpressionList(values));
+            }
+
             if (text[position] == '/')
             {
                 position++;
@@ -187,8 +269,8 @@ internal static class RuleExpressionEvaluator
                     if (character == '/' && !escaped) break;
                     escaped = character == '\\' && !escaped ? true : false;
                 }
+
                 var pattern = text[start..(position - 1)];
-                var flags = RegexOptions.CultureInvariant;
                 SkipWhitespace();
                 if (Match('.') && ReadWord(out var word))
                 {
@@ -198,16 +280,19 @@ internal static class RuleExpressionEvaluator
                     if (!Match(')')) throw new NotSupportedException("Regex test is missing ')'.");
                     var source = value?.ToString() ?? "";
                     if (word == "test")
-                        return Regex.IsMatch(source, pattern, flags);
+                        return RegexTest(source, pattern);
                     if (word == "search")
                     {
-                        var match = Regex.Match(source, pattern, flags);
-                        return match.Success ? (long)match.Index : -1L;
+                        var match = RegexSearch(source, pattern);
+                        return match.Success ? (long) match.Index : -1L;
                     }
+
                     throw new NotSupportedException($"Unsupported regex method '{word}'.");
                 }
+
                 throw new NotSupportedException("Unsupported regular-expression syntax.");
             }
+
             if (text[position] is '"' or '\'')
             {
                 var quote = text[position++];
@@ -219,12 +304,14 @@ internal static class RuleExpressionEvaluator
                     if (character == '\\' && position < text.Length)
                     {
                         character = text[position++];
-                        value.Append(character switch { 'n' => '\n', 'r' => '\r', 't' => '\t', _ => character });
+                        value.Append(character switch {'n' => '\n', 'r' => '\r', 't' => '\t', _ => character});
                     }
                     else value.Append(character);
                 }
+
                 throw new NotSupportedException("Expression has an unterminated string.");
             }
+
             if (char.IsDigit(text[position]) || text[position] == '.')
             {
                 var start = position;
@@ -237,6 +324,7 @@ internal static class RuleExpressionEvaluator
                     return real;
                 throw new NotSupportedException($"Invalid numeric literal '{number}'.");
             }
+
             if (ReadWord(out var identifier))
             {
                 if (identifier == "true") return true;
@@ -247,6 +335,7 @@ internal static class RuleExpressionEvaluator
                     return FollowProperty(variable);
                 return FollowProperty(GetModelProperty(identifier));
             }
+
             throw new NotSupportedException($"Unsupported expression token at '{Remaining}'.");
         }
 
@@ -263,19 +352,21 @@ internal static class RuleExpressionEvaluator
                     value = InvokeMethod(value, name);
                     continue;
                 }
+
                 if (name == "length" && value is string textValue)
-                    value = (long)textValue.Length;
+                    value = (long) textValue.Length;
                 else if (name == "length" && value is ExpressionList list)
-                    value = (long)list.Values.Count;
+                    value = (long) list.Values.Count;
                 else if (name == "length" && value is IReadOnlyList<string> strings)
-                    value = (long)strings.Count;
+                    value = (long) strings.Count;
                 else if (name == "length" && value is IReadOnlySet<string> set)
-                    value = (long)set.Count;
+                    value = (long) set.Count;
                 else if (value is IModelObject modelObject)
                     value = GetProperty(modelObject, name);
                 else
                     throw new NotSupportedException($"Cannot access '{name}'.");
             }
+
             return value;
         }
 
@@ -286,14 +377,16 @@ internal static class RuleExpressionEvaluator
                 if (name == "length")
                 {
                     if (!Match(')')) throw new NotSupportedException("String length call is missing ')'.");
-                    return (long)text.Length;
+                    return (long) text.Length;
                 }
+
                 if (name == "contains")
                 {
                     var needle = ParseConditional();
                     if (!Match(')')) throw new NotSupportedException("String contains is missing ')'.");
                     return text.Contains(needle?.ToString() ?? "", StringComparison.Ordinal);
                 }
+
                 if (name == "split")
                 {
                     var separator = ParseConditional();
@@ -303,39 +396,44 @@ internal static class RuleExpressionEvaluator
                         throw new NotSupportedException("String split requires a separator.");
                     return new ExpressionList(text.Split(textSeparator, StringSplitOptions.None));
                 }
+
                 if (name == "indexOf")
                 {
                     var needle = ParseConditional();
                     if (!Match(')')) throw new NotSupportedException("String indexOf is missing ')'.");
                     var index = text.IndexOf(needle?.ToString() ?? "", StringComparison.Ordinal);
-                    return (long)index;
+                    return (long) index;
                 }
+
                 if (name == "search")
                 {
                     var pattern = ParseConditional();
                     if (!Match(')')) throw new NotSupportedException("String search is missing ')'.");
                     if (pattern is not string patternText)
                         throw new NotSupportedException("String search requires a regex string.");
-                    var match = Regex.Match(text, patternText, RegexOptions.CultureInvariant);
-                    return match.Success ? (long)match.Index : -1L;
+                    var match = RegexSearch(text, patternText);
+                    return match.Success ? (long) match.Index : -1L;
                 }
             }
+
             if (value is ExpressionMath)
             {
                 if (name == "abs")
                 {
                     var argument = ParseConditional();
                     if (!Match(')')) throw new NotSupportedException("Math.abs is missing ')'.");
-                    return (double)Math.Abs(Numeric(argument));
+                    return (double) Math.Abs(Numeric(argument));
                 }
             }
+
             if (value is IReadOnlySet<string> set)
             {
                 if (name == "length")
                 {
                     if (!Match(')')) throw new NotSupportedException("Set length call is missing ')'.");
-                    return (long)set.Count;
+                    return (long) set.Count;
                 }
+
                 if (name == "contains")
                 {
                     var needle = ParseConditional();
@@ -343,13 +441,15 @@ internal static class RuleExpressionEvaluator
                     return set.Contains(needle?.ToString() ?? "");
                 }
             }
+
             if (value is IReadOnlyList<string> stringList)
             {
                 if (name == "length")
                 {
                     if (!Match(')')) throw new NotSupportedException("List length call is missing ')'.");
-                    return (long)stringList.Count;
+                    return (long) stringList.Count;
                 }
+
                 if (name == "contains")
                 {
                     var needle = ParseConditional();
@@ -357,13 +457,15 @@ internal static class RuleExpressionEvaluator
                     return stringList.Contains(needle?.ToString() ?? "", StringComparer.Ordinal);
                 }
             }
+
             if (value is ExpressionList expressionList)
             {
                 if (name == "length")
                 {
                     if (!Match(')')) throw new NotSupportedException("Array length call is missing ')'.");
-                    return (long)expressionList.Values.Count;
+                    return (long) expressionList.Values.Count;
                 }
+
                 if (name == "contains")
                 {
                     var needle = ParseConditional();
@@ -373,20 +475,23 @@ internal static class RuleExpressionEvaluator
                             ? needle is null
                             : needle is not null && item.ToString() == needle.ToString());
                 }
+
                 if (name == "toString")
                 {
                     if (!Match(')')) throw new NotSupportedException("Array toString is missing ')'.");
                     return string.Join(",", expressionList.Values.Select(item => item?.ToString() ?? ""));
                 }
+
                 if (name == "slice")
                 {
                     var startValue = ParseConditional();
                     if (!Match(')')) throw new NotSupportedException("Array slice is missing ')'.");
-                    var start = (int)Numeric(startValue);
+                    var start = (int) Numeric(startValue);
                     if (start < 0) start = Math.Max(0, expressionList.Values.Count + start);
                     if (start >= expressionList.Values.Count) return new ExpressionList([]);
                     return new ExpressionList(expressionList.Values.Skip(start).ToArray());
                 }
+
                 if (name == "filter")
                 {
                     var parameter = ReadLambdaParameter();
@@ -399,9 +504,11 @@ internal static class RuleExpressionEvaluator
                         if (Truth(predicate))
                             filtered.Add(item);
                     }
+
                     variables.Remove(parameter);
                     return new ExpressionList(filtered.ToArray());
                 }
+
                 if (name == "findIndex")
                 {
                     var parameter = ReadLambdaParameter();
@@ -413,13 +520,15 @@ internal static class RuleExpressionEvaluator
                         if (Truth(predicate))
                         {
                             variables.Remove(parameter);
-                            return (long)index;
+                            return (long) index;
                         }
                     }
+
                     variables.Remove(parameter);
                     return -1L;
                 }
             }
+
             throw new NotSupportedException($"Unsupported method '{name}' on expression value.");
         }
 
@@ -454,13 +563,16 @@ internal static class RuleExpressionEvaluator
                     {
                         quote = '\0';
                     }
+
                     continue;
                 }
+
                 if (character is '"' or '\'')
                 {
                     quote = character;
                     continue;
                 }
+
                 if (character == '(')
                 {
                     depth++;
@@ -474,13 +586,16 @@ internal static class RuleExpressionEvaluator
                         position++;
                         return predicate;
                     }
+
                     depth--;
                 }
             }
+
             throw new NotSupportedException("Array lambda predicate is missing ')'.");
         }
 
         private sealed record ExpressionList(IReadOnlyList<object?> Values);
+
         private sealed record ExpressionMath
         {
             public static ExpressionMath Instance { get; } = new();
@@ -515,6 +630,7 @@ internal static class RuleExpressionEvaluator
                 word = "";
                 return false;
             }
+
             position++;
             while (position < text.Length &&
                    (char.IsLetterOrDigit(text[position]) || text[position] is '_' or '$'))
@@ -527,6 +643,12 @@ internal static class RuleExpressionEvaluator
         {
             while (position < text.Length && char.IsWhiteSpace(text[position]))
                 position++;
+        }
+
+        private void Tick()
+        {
+            if (++operations > operationBudget)
+                throw new NotSupportedException($"Expression exceeded the operation budget ({operationBudget}).");
         }
 
         private bool Match(string value)
@@ -556,6 +678,46 @@ internal static class RuleExpressionEvaluator
             return true;
         }
 
+        private static bool RegexTest(string source, string pattern)
+        {
+            try
+            {
+                return Regex.IsMatch(
+                    source,
+                    pattern,
+                    RegexOptions.CultureInvariant,
+                    TimeSpan.FromMilliseconds(100));
+            }
+            catch (RegexMatchTimeoutException)
+            {
+                throw new NotSupportedException("Expression regex evaluation exceeded its timeout.");
+            }
+            catch (ArgumentException exception)
+            {
+                throw new NotSupportedException($"Invalid regular expression: {exception.Message}");
+            }
+        }
+
+        private static Match RegexSearch(string source, string pattern)
+        {
+            try
+            {
+                return Regex.Match(
+                    source,
+                    pattern,
+                    RegexOptions.CultureInvariant,
+                    TimeSpan.FromMilliseconds(100));
+            }
+            catch (RegexMatchTimeoutException)
+            {
+                throw new NotSupportedException("Expression regex evaluation exceeded its timeout.");
+            }
+            catch (ArgumentException exception)
+            {
+                throw new NotSupportedException($"Invalid regular expression: {exception.Message}");
+            }
+        }
+
         private static bool Truth(object? value) => value switch
         {
             null => false,
@@ -577,8 +739,25 @@ internal static class RuleExpressionEvaluator
             return left.Equals(right);
         }
 
+        private static bool StrictEqual(object? left, object? right)
+        {
+            if (left is null || right is null)
+                return ReferenceEquals(left, right);
+            if (IsNumber(left) && IsNumber(right))
+                return left.GetType() == right.GetType() &&
+                       Convert.ToDecimal(left, CultureInfo.InvariantCulture) ==
+                       Convert.ToDecimal(right, CultureInfo.InvariantCulture);
+            return left.GetType() == right.GetType() && left.Equals(right);
+        }
+
         private static bool IsNumber(object value) =>
             value is byte or sbyte or short or ushort or int or uint or long or ulong or float or double or decimal;
+
+        private static long BitwiseAnd(object? left, object? right) =>
+            checked((long) Numeric(left) & checked((long) Numeric(right)));
+
+        private static long BitwiseOr(object? left, object? right) =>
+            checked((long) Numeric(left) | checked((long) Numeric(right)));
 
         private static int Compare(object? left, object? right)
         {
@@ -595,7 +774,7 @@ internal static class RuleExpressionEvaluator
             long number => number,
             int number => number,
             double number => number,
-            decimal number => (double)number,
+            decimal number => (double) number,
             _ => throw new NotSupportedException("Unary numeric operation requires a number.")
         };
 
@@ -608,12 +787,14 @@ internal static class RuleExpressionEvaluator
 
         private static object Subtract(object? left, object? right) => Numeric(left) - Numeric(right);
         private static object Multiply(object? left, object? right) => Numeric(left) * Numeric(right);
+
         private static object Divide(object? left, object? right)
         {
             var denominator = Numeric(right);
             if (denominator == 0) throw new DivideByZeroException();
             return Numeric(left) / denominator;
         }
+
         private static object Modulo(object? left, object? right)
         {
             var denominator = Numeric(right);

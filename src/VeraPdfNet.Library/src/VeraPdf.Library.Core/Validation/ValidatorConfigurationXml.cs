@@ -27,16 +27,17 @@ public static class ValidatorConfigurationXml
         var defaults = new ValidatorConfiguration();
         return new ValidatorConfiguration
         {
-            Flavour = (string?)root.Attribute("flavour") ?? defaults.Flavour,
-            DefaultFlavour = (string?)root.Attribute("defaultFlavour") ?? defaults.DefaultFlavour,
-            RecordPasses = (bool?)root.Attribute("recordPasses") ?? defaults.RecordPasses,
-            MaxFails = (int?)root.Attribute("maxFails") ?? defaults.MaxFails,
-            Debug = (bool?)root.Attribute("debug") ?? defaults.Debug,
-            LogsEnabled = (bool?)root.Attribute("isLogsEnabled") ?? defaults.LogsEnabled,
-            LoggingLevel = (string?)root.Attribute("loggingLevel") ?? defaults.LoggingLevel,
-            MaxDisplayedFailedChecks = (int?)root.Attribute("maxNumberOfDisplayedFailedChecks") ?? defaults.MaxDisplayedFailedChecks,
-            ShowErrorMessages = (bool?)root.Attribute("showErrorMessages") ?? defaults.ShowErrorMessages,
-            ShowProgress = (bool?)root.Attribute("showProgress") ?? defaults.ShowProgress
+            Flavour = (string?) root.Attribute("flavour") ?? defaults.Flavour,
+            DefaultFlavour = (string?) root.Attribute("defaultFlavour") ?? defaults.DefaultFlavour,
+            RecordPasses = (bool?) root.Attribute("recordPasses") ?? defaults.RecordPasses,
+            MaxFails = (int?) root.Attribute("maxFails") ?? defaults.MaxFails,
+            Debug = (bool?) root.Attribute("debug") ?? defaults.Debug,
+            LogsEnabled = (bool?) root.Attribute("isLogsEnabled") ?? defaults.LogsEnabled,
+            LoggingLevel = (string?) root.Attribute("loggingLevel") ?? defaults.LoggingLevel,
+            MaxDisplayedFailedChecks = (int?) root.Attribute("maxNumberOfDisplayedFailedChecks") ?? defaults.MaxDisplayedFailedChecks,
+            ShowErrorMessages = (bool?) root.Attribute("showErrorMessages") ?? defaults.ShowErrorMessages,
+            ShowProgress = (bool?) root.Attribute("showProgress") ?? defaults.ShowProgress,
+            MaxExpressionOperations = (int?) root.Attribute("maxExpressionOperations") ?? defaults.MaxExpressionOperations
         };
     }
 
@@ -67,6 +68,7 @@ public static class ValidatorConfigurationXml
         writer.WriteAttributeString("maxNumberOfDisplayedFailedChecks", XmlConvert.ToString(configuration.MaxDisplayedFailedChecks));
         writer.WriteAttributeString("showErrorMessages", XmlConvert.ToString(configuration.ShowErrorMessages));
         writer.WriteAttributeString("showProgress", XmlConvert.ToString(configuration.ShowProgress));
+        writer.WriteAttributeString("maxExpressionOperations", XmlConvert.ToString(configuration.MaxExpressionOperations));
         writer.WriteEndElement();
         writer.WriteEndDocument();
     }

@@ -104,7 +104,7 @@ incomplete model traversal.
 | 1. Contract and package baseline | Complete for native supported scope | Public NuGet publication and external consumer validation |
 | 2. Native parser foundation | Complete for native supported scope | External veraPDF/ISO corpus parity remains in Phase 11 |
 | 3. Model and object graph | Complete for native supported scope | Remaining reference-corpus/conformance gaps remain in Phase 11; explicit unknowns stay documented |
-| 4. Profiles and native expression engine | Partial | Complete JavaScript-compatible grammar, execution budgets and expression differential fixtures |
+| 4. Profiles and native expression engine | Complete for native supported scope | Full JavaScript/Rhino compatibility and external differential fixtures remain reference work |
 | 5. Rule execution and model traversal | Partial | Complete profile traversal, all bundled rules and reference-corpus parity |
 | 6. XMP, RDF and extension schemas | Partial | Full RDF normalization, remaining serializers and profile-specific type gaps |
 | 7. Features | Partial | Remaining 26 reference feature modules and report parity |
@@ -253,10 +253,11 @@ conformance parity remain Phase 11 work.
 
 ### Phase 4: Profiles and native expression engine
 
-**Status: Partial.** All 15 profiles load and a bounded native expression engine
-supports arithmetic, comparisons, ternary, regex, variables, arrays and
-short-circuit booleans. Complete JavaScript/Rhino-compatible grammar and
-differential fixtures remain.
+**Status: Complete for the native supported scope.** All 15 profiles load and the
+native expression engine supports arithmetic, comparisons, ternary, regex,
+variables, arrays, strict/bitwise operators, short-circuit booleans and
+operation budgets. JavaScript/Rhino-wide compatibility and external differential
+fixtures remain reference-corpus work.
 
 - Bundle and index PDF/A, PDF/UA, WTPDF and supported WCAG profiles.
 - Implement or integrate a licensing-compatible JavaScript-compatible engine.
@@ -269,6 +270,14 @@ Gate:
 - all expressions used by declared supported profiles execute or are explicitly
   excluded from the supported scope;
 - expression differential fixtures agree with captured reference behavior.
+
+Progress: The native parser now handles bitwise `&`/`|`, strict equality,
+array literals and the established array/string/regex/math DSL methods.
+Expressions have a configurable operation budget and regex matches use bounded
+timeouts. Profile tags and deferred-rule ordering remain integrated with
+fail-fast and displayed-failure limits. This closes the Phase 4 native
+supported-scope gate; external Rhino parity and full reference differential
+fixtures remain a later conformance task.
 
 ### Phase 5: Rule execution and model traversal
 

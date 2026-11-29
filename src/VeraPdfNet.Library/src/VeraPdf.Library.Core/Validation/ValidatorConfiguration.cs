@@ -23,6 +23,7 @@ public sealed class ValidatorConfiguration
     public string Password { get; init; } = "";
     public bool ShowProgress { get; init; }
     public bool NonPdfExtension { get; init; }
+    public int MaxExpressionOperations { get; init; } = 100_000;
 
     // Avoid including the password in log messages.
     public override string ToString() =>
