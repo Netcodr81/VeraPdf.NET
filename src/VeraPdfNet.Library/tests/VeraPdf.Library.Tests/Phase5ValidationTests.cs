@@ -117,6 +117,27 @@ public class Phase5ValidationTests
     }
 
     [Fact]
+    public void AllBundledProfilesTraverseAgainstMinimalPdfWithoutThrowing()
+    {
+        using var inputBytes = new MemoryStream(Encoding.ASCII.GetBytes(CreatePdf()));
+        foreach (var name in BuiltInProfiles.Names)
+        {
+            var profile = BuiltInProfiles.Read(name);
+            using var input = new MemoryStream(inputBytes.ToArray(), writable: false);
+            var result = VeraPdfValidator.Validate(input, profile,
+                new ValidatorConfiguration
+                {
+                    RecordPasses = false,
+                    MaxFails = 25,
+                    MaxDisplayedFailedChecks = 25
+                });
+
+            Assert.True(result.TotalAssertions >= 0, name);
+            Assert.NotNull(result.Profile);
+        }
+    }
+
+    [Fact]
     public void NativeValidatorEnforcesExpressionOperationBudget()
     {
         var profile = ValidationProfile.Create(

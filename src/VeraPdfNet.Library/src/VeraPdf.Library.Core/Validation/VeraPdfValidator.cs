@@ -146,8 +146,10 @@ public static class VeraPdfValidator
                     rule.Id,
                     status,
                     message,
-                    null,
-                    rule.Object,
+                    context is null
+                        ? null
+                        : Location.FromValues(context.GetContext(), context.GetExtraContext()),
+                    context is null ? rule.Object : context.GetObjectType(),
                     status == AssertionStatus.Failed ? rule.Error?.Message : null,
                     arguments));
             }
@@ -193,6 +195,21 @@ public static class VeraPdfValidator
                 or "CosAlt" =>
                 CreateCosContexts(objectName, document),
             "PDDocument" => [pdDocument],
+            "PDMetadata" => pdDocument is PdDocumentModelAdapter metadataDocument
+                ? metadataDocument.GetLinkedObjects("Metadata").ToList()
+                : [],
+            "PDOutputIntent" => pdDocument is PdDocumentModelAdapter outputIntentDocument
+                ? outputIntentDocument.GetLinkedObjects("outputIntents")
+                    .SelectMany(outputIntents => outputIntents.GetLinkedObjects("outputIntents"))
+                    .ToList()
+                : [],
+            "ICCProfile" => CreateIccInputContexts(document)
+                .Concat(pdDocument is PdDocumentModelAdapter profileDocument
+                    ? profileDocument.GetLinkedObjects("outputIntents")
+                        .SelectMany(outputIntents => outputIntents.GetLinkedObjects("outputIntents"))
+                        .SelectMany(outputIntent => outputIntent.GetLinkedObjects("destProfile"))
+                    : [])
+                .ToList(),
             "OutputIntents" => pdDocument is PdDocumentModelAdapter documentAdapter
                 ? documentAdapter.GetLinkedObjects("outputIntents").ToList()
                 : [],
@@ -270,6 +287,12 @@ public static class VeraPdfValidator
                             font.GetObjectType() == objectName ||
                             font.GetSuperTypes().Contains(objectName, StringComparer.Ordinal)))
                     .ToList(),
+            "PDCMap" or "PDReferencedCMap" =>
+                CreateCMapContexts(objectName, document),
+            "PDMaskImage" or "PDSMaskImage" =>
+                CreateMaskImageContexts(objectName, document),
+            "Op_q_gsave" or "Op_Undefined" =>
+                CreateOperatorContexts(objectName, document),
             "PDXObject" or "PDXImage" or "PDXForm" =>
                 document.Pages
                     .Select(page => page.GetResources(document))
@@ -281,7 +304,7 @@ public static class VeraPdfValidator
                         objectName == "PDXImage" && xobject is IPDXImage ||
                         objectName == "PDXForm" && xobject is IPDXForm)
                     .ToList(),
-            "PDStructElem" or "SEDocument" or "SEDocumentFragment" or "SEPart" or "SEDiv"
+            "PDStructElem" or "SEArtifact" or "SEDocument" or "SEDocumentFragment" or "SEPart" or "SEDiv"
                 or "SESect" or "SEArt" or "SEBlockQuote" or "SEToc" or "SETOC" or "SETOCI"
                 or "SETitle" or "SETitle" or "SEBibEntry" or "SENote" or "SEReference"
                 or "SERuby" or "SERB" or "SERT" or "SERP" or "SEWarichu" or "SEWT"
@@ -349,28 +372,28 @@ public static class VeraPdfValidator
                 continue;
             }
 
-            if (!resources.Dictionary.TryGetValue("ExtGState", out var value))
-                continue;
-            var dictionary = document.Reader.ResolveDictionary(value);
-            if (dictionary is null)
-                continue;
             if (objectName == "PDExtGState")
             {
+                if (!resources.Dictionary.TryGetValue("ExtGState", out var value))
+                    continue;
+                var dictionary = document.Reader.ResolveDictionary(value);
+                if (dictionary is null)
+                    continue;
                 foreach (var entry in dictionary.Entries.Values)
                     if (document.Reader.ResolveDictionary(entry) is { } state)
                         result.Add(new PdExtGStateModelAdapter(state, document.Reader));
             }
-            else
+            else if (objectName == "PDHalftone")
             {
-                foreach (var entry in dictionary.Entries.Values)
-                {
-                    var resolvedEntry = document.Reader.ResolveReference(entry);
-                    var state = resolvedEntry as CosDictionary;
-                    if (state?.TryGetValue("HT", out var htValue) == true)
+                if (!resources.Dictionary.TryGetValue("ExtGState", out var extStateValue) ||
+                    document.Reader.ResolveDictionary(extStateValue) is not { } extStates)
+                    continue;
+                foreach (var entry in extStates.Entries.Values)
+                    if (document.Reader.ResolveDictionary(entry) is { } state &&
+                        state.TryGetValue("HT", out var htValue))
                         result.Add(new PdHalftoneModelAdapter(
                             document.Reader.ResolveReference(htValue) ?? htValue,
                             document.Reader));
-                }
             }
         }
 
@@ -441,6 +464,76 @@ public static class VeraPdfValidator
         foreach (var item in fields.Values)
             if (document.Reader.ResolveDictionary(item) is { } field)
                 result.Add(field);
+        return result;
+    }
+
+    private static List<IModelObject> CreateCMapContexts(string objectName, PdfDocument document)
+    {
+        var result = new List<IModelObject>();
+        foreach (var page in document.Pages)
+        {
+            var resources = page.GetResources(document);
+            if (resources is null)
+                continue;
+            foreach (var fontName in resources.GetFontNames())
+            {
+                var font = resources.GetFont(fontName, document);
+                if (font is null)
+                    continue;
+                var fontAdapter = PdFontModelAdapter.FromParserValue(font, document);
+                foreach (var cmap in fontAdapter.GetLinkedObjects("Encoding"))
+                {
+                    if (objectName == "PDCMap" ||
+                        cmap.GetObjectType() == objectName ||
+                        cmap.GetSuperTypes().Contains(objectName, StringComparer.Ordinal))
+                        result.Add(cmap);
+                }
+            }
+        }
+
+        return result;
+    }
+
+    private static List<IModelObject> CreateMaskImageContexts(string objectName, PdfDocument document)
+    {
+        var result = new List<IModelObject>();
+        foreach (var page in document.Pages)
+        {
+            var resources = page.GetResources(document);
+            if (resources is null)
+                continue;
+            foreach (var xobject in new PdResourcesModelAdapter(resources, document).GetLinkedObjects("XObjects"))
+            {
+                foreach (var linkName in new[] {"Mask", "SMask"})
+                foreach (var mask in xobject.GetLinkedObjects(linkName))
+                    if (mask.GetObjectType() == objectName ||
+                        mask.GetSuperTypes().Contains(objectName, StringComparer.Ordinal))
+                        result.Add(mask);
+            }
+        }
+
+        return result;
+    }
+
+    private static List<IModelObject> CreateOperatorContexts(string objectName, PdfDocument document)
+    {
+        var result = new List<IModelObject>();
+        foreach (var page in document.Pages)
+        {
+            foreach (var stream in page.GetContents(document))
+            {
+                var content = new PdContentStreamModelAdapter(stream);
+                foreach (var operatorObject in content.GetLinkedObjects("operators"))
+                {
+                    var name = operatorObject.GetObjectType();
+                    if (objectName == "Op_q_gsave" && name == "Op_q_gsave")
+                        result.Add(operatorObject);
+                    if (objectName == "Op_Undefined")
+                        result.Add(operatorObject);
+                }
+            }
+        }
+
         return result;
     }
 
@@ -815,6 +908,7 @@ public static class VeraPdfValidator
 
         var structureType = objectName switch
         {
+            "SEArtifact" => "Artifact",
             "SEDocument" => "Document",
             "SEDocumentFragment" => "DocumentFragment",
             "SEPart" => "Part",

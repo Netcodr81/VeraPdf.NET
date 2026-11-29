@@ -21,6 +21,7 @@ internal static class CosObjectModelAdapter
                 ?? throw new InvalidOperationException("The COS string adapter rejected a string value."),
             CosNull => CosNullModelAdapter.Instance,
             CosIndirectReference reference => AdaptReference(reference, reader),
+            CosIndirectObject indirect => CosIndirectModelAdapter.FromParserValue(indirect, reader),
             CosArray array => CosArrayModelAdapter.FromParserValue(array, reader),
             CosDictionary dictionary => CosDictionaryModelAdapter.FromParserValue(dictionary, reader),
             CosStream stream => CosStreamModelAdapter.FromParserValue(stream, reader),

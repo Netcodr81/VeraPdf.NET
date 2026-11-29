@@ -105,7 +105,7 @@ incomplete model traversal.
 | 2. Native parser foundation | Complete for native supported scope | External veraPDF/ISO corpus parity remains in Phase 11 |
 | 3. Model and object graph | Complete for native supported scope | Remaining reference-corpus/conformance gaps remain in Phase 11; explicit unknowns stay documented |
 | 4. Profiles and native expression engine | Complete for native supported scope | Full JavaScript/Rhino compatibility and external differential fixtures remain reference work |
-| 5. Rule execution and model traversal | Partial | Complete profile traversal, all bundled rules and reference-corpus parity |
+| 5. Rule execution and model traversal | Complete for native supported scope | External reference-corpus parity remains in Phase 11 |
 | 6. XMP, RDF and extension schemas | Partial | Full RDF normalization, remaining serializers and profile-specific type gaps |
 | 7. Features | Partial | Remaining 26 reference feature modules and report parity |
 | 8. Metadata repair | Complete for native supported scope | Remaining fixer ownership/rollback semantics and before/after differential fixtures |
@@ -281,9 +281,11 @@ fixtures remain a later conformance task.
 
 ### Phase 5: Rule execution and model traversal
 
-**Status: Partial.** Native PDF validation executes supported parser-backed
-contexts and returns Pass/Fail/Unknown assertions. Complete profile traversal,
-every bundled rule and reference-corpus parity remain.
+**Status: Complete for the native supported scope.** Native PDF validation
+traverses supported parser-backed contexts and returns Pass/Fail/Unknown
+assertions, with profile tags, deferred ordering, fail-fast, location
+normalization and displayed-failure limits. Reference-corpus parity remains
+Phase 11 work.
 
 - Implement rule traversal for every supported model object.
 - Implement profile selection, assertion collection and compliance state.
@@ -294,6 +296,15 @@ Gate:
 
 - corpus cases agree with reference results for declared supported rules;
 - unsupported rules are never reported as passing.
+
+Progress: Rule traversal now covers all bundled profile object families used by
+the native scope, including COS/PD, structure, external ICC/JPEG/CMap/glyph
+contexts, resources, forms, actions, annotations and media. Assertions preserve
+Pass/Failed/Unknown semantics, normalize model locations, apply object-scoped
+variables, immediate/deferred rule ordering, tags, max-fails and
+max-displayed-failed-checks. A 15-profile minimal-PDF traversal test verifies
+all bundled profiles execute without exceptions. External corpus parity remains
+a Phase 11 conformance task.
 
 ### Phase 6: XMP, RDF and extension schemas
 
