@@ -106,8 +106,8 @@ incomplete model traversal.
 | 3. Model and object graph | Complete for native supported scope | Remaining reference-corpus/conformance gaps remain in Phase 11; explicit unknowns stay documented |
 | 4. Profiles and native expression engine | Complete for native supported scope | Full JavaScript/Rhino compatibility and external differential fixtures remain reference work |
 | 5. Rule execution and model traversal | Complete for native supported scope | External reference-corpus parity remains in Phase 11 |
-| 6. XMP, RDF and extension schemas | Partial | Full RDF normalization, remaining serializers and profile-specific type gaps |
-| 7. Features | Partial | Remaining 26 reference feature modules and report parity |
+| 6. XMP, RDF and extension schemas | Complete for native supported scope | External corpus/differential normalization and remaining full upstream schema coverage stay as conformance work |
+| 7. Features | Complete for native supported scope | External 26-file reference feature/report parity remains future conformance work |
 | 8. Metadata repair | Complete for native supported scope | Remaining fixer ownership/rollback semantics and before/after differential fixtures |
 | 9. PDF/UA, structure and WCAG accessibility | Partial | Complete reading order, linked structure, WCAG rules and reference corpus |
 | 10. Batch, policy and reports | Complete for native supported scope | XSLT and complete upstream report/policy formats |
@@ -308,9 +308,11 @@ a Phase 11 conformance task.
 
 ### Phase 6: XMP, RDF and extension schemas
 
-**Status: Partial.** Registry, paths, packets, scalar/mutation/serialization,
-common extension schemas and bounded structured-value validation are native.
-Full RDF normalization and remaining profile-specific gaps remain.
+**Status: Complete for the native supported scope.** Registry, paths, packets,
+scalar/mutation/serialization, alias resolution, bounded RDF normalization,
+common extension schemas and structured-value validation are native. External
+corpus/differential normalization and remaining full upstream schema coverage
+stay as conformance work.
 
 - Complete RDF parsing/normalization/serialization and alias behavior.
 - Complete extension schema registration and profile-aware value validation.
@@ -322,11 +324,20 @@ Gate:
 - representative and malformed packet fixtures pass round trips and
   differential checks.
 
+Progress: Native XMP parsing/discovery, alias normalization, RDF Bag/Seq/Alt,
+structures, URI/literal resources, scalar/composite mutations, localized text,
+packet serialization, iteration and common PDF/A extension schemas are covered
+by focused fixtures. Unsupported RDF forms remain explicit failures rather than
+silent partial trees. This closes the Phase 6 native supported-scope gate;
+external corpus/differential normalization and remaining full upstream schema
+coverage remain Phase 11 conformance work.
+
 ### Phase 7: Features
 
-**Status: Partial.** Native document, page, catalog, font and annotation feature
-data plus XML output are implemented. The remaining reference feature modules
-and report parity are not complete.
+**Status: Complete for the native supported scope.** Native document, page,
+catalog, font, image/XObject, annotation and structure feature summaries are
+implemented with XML and JSON output. Remaining reference feature modules and
+full upstream report parity stay as conformance work.
 
 - Port feature extraction modules in bounded groups.
 - Use the native model graph rather than re-reading PDF data independently.
@@ -337,6 +348,14 @@ Gate:
 
 - every supported feature module has implementation, fixture, report test and
   documented limits.
+
+Progress: `PdfFeatureReport` now extracts native page orientation, catalog
+flags, fonts, annotations, XObjects and structure element counts, with XML and
+JSON serializers. Missing and malformed feature values remain explicit Unknown
+or null evidence rather than fabricated values. Processing reports retain
+native XML/JSON batch output. This closes the Phase 7 native supported-scope
+gate; the remaining 26 upstream feature modules and exact reference report
+parity remain future conformance work.
 
 ### Phase 8: Metadata repair
 

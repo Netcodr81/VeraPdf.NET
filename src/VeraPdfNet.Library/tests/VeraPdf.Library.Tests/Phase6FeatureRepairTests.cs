@@ -21,8 +21,11 @@ public class Phase6FeatureRepairTests
         Assert.Equal("Portrait", report.MediaBoxOrientations[0]);
         Assert.Empty(report.Annotations);
         Assert.Empty(report.Fonts);
+        Assert.Empty(report.XObjects ?? []);
+        Assert.Equal(0, report.StructureElementCount);
         Assert.Contains("<pdfFeatures>", report.ToXml(), StringComparison.Ordinal);
         Assert.Contains("<pageCount>1</pageCount>", report.ToXml(), StringComparison.Ordinal);
+        Assert.Contains("\"pageCount\": 1", report.ToJson(), StringComparison.Ordinal);
     }
 
     [Fact]
