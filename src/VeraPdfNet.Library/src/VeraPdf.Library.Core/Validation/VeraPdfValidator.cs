@@ -51,7 +51,8 @@ public static class VeraPdfValidator
                      .Where(rule => rule.Deferred != true)
                      .Concat(profile.Rules.Where(rule => rule.Deferred == true)))
         {
-            var contexts = CreateContexts(rule.Object, document, cosDocument, cosTrailer, pdDocument);
+            var contexts = CreateContexts(rule.Object, document, cosDocument, cosTrailer, pdDocument,
+                profile.Flavour);
             if (contexts.Count == 0)
             {
                 contexts = [null!];
@@ -182,7 +183,8 @@ public static class VeraPdfValidator
         PdfDocument document,
         IModelObject cosDocument,
         IModelObject cosTrailer,
-        IModelObject pdDocument)
+        IModelObject pdDocument,
+        string? flavour)
     {
         return objectName switch
         {
@@ -293,7 +295,8 @@ public static class VeraPdfValidator
                 CreateMaskImageContexts(objectName, document),
             "Op_q_gsave" or "Op_Undefined" =>
                 CreateOperatorContexts(objectName, document),
-            "PDXObject" or "PDXImage" or "PDXForm" =>
+            "PDXForm" => CreateFormXObjectContexts(document),
+            "PDXObject" or "PDXImage" =>
                 document.Pages
                     .Select(page => page.GetResources(document))
                     .Where(resources => resources is not null)
@@ -301,8 +304,7 @@ public static class VeraPdfValidator
                         .GetLinkedObjects("XObjects"))
                     .Where(xobject =>
                         objectName == "PDXObject" ||
-                        objectName == "PDXImage" && xobject is IPDXImage ||
-                        objectName == "PDXForm" && xobject is IPDXForm)
+                        objectName == "PDXImage" && xobject is IPDXImage)
                     .ToList(),
             "PDStructElem" or "SEArtifact" or "SEDocument" or "SEDocumentFragment" or "SEPart" or "SEDiv"
                 or "SESect" or "SEArt" or "SEBlockQuote" or "SEToc" or "SETOC" or "SETOCI"
@@ -316,10 +318,10 @@ public static class VeraPdfValidator
                 or "SECode" or "SEQuote" or "SELink" or "SEAnnot" or "SEAside"
                 or "SEIndex" or "SENonStruct" or "SENonStandard" or "SEMarkedContent" =>
                 document.Catalog.Structure(document) is { } structure
-                    ? CreateStructureContexts(objectName, structure, document)
+                    ? CreateStructureContexts(objectName, structure, document, flavour)
                     : [],
             "PDStructTreeRoot" => document.Catalog.Structure(document) is { } structure
-                ? [new PdStructTreeRootModelAdapter(structure, document.Reader)]
+                ? [new PdStructTreeRootModelAdapter(structure, document.Reader, flavour: flavour)]
                 : [],
             "MainXMPPackage" or "XMPPackage" =>
                 GetCatalogMetadataPackageContexts(document, objectName),
@@ -488,6 +490,42 @@ public static class VeraPdfValidator
                         cmap.GetSuperTypes().Contains(objectName, StringComparer.Ordinal))
                         result.Add(cmap);
                 }
+            }
+        }
+
+        return result;
+    }
+
+    private static List<IModelObject> CreateFormXObjectContexts(PdfDocument document)
+    {
+        var result = new List<IModelObject>();
+        var pendingResources = new Queue<CosDictionary>();
+        foreach (var page in document.Pages)
+            if (page.GetResources(document) is { } resources)
+                pendingResources.Enqueue(resources.Dictionary);
+
+        var visitedResources = new HashSet<CosDictionary>(ReferenceEqualityComparer.Instance);
+        var visitedForms = new HashSet<CosDictionary>(ReferenceEqualityComparer.Instance);
+        while (pendingResources.TryDequeue(out var resources) && visitedResources.Add(resources))
+        {
+            if (!resources.TryGetValue("XObject", out var xObjectResourcesValue) ||
+                document.Reader.ResolveDictionary(xObjectResourcesValue) is not { } xObjectResources)
+                continue;
+
+            foreach (var xObjectValue in xObjectResources.Entries.Values)
+            {
+                if (document.Reader.ResolveReference(xObjectValue) is not CosStream stream ||
+                    !stream.Dictionary.TryGetValue("Subtype", out var subtypeValue) ||
+                    document.Reader.ResolveReference(subtypeValue) is not CosName {Text: "Form"})
+                    continue;
+
+                var form = stream.Dictionary;
+                if (visitedForms.Add(form))
+                    result.Add(new PdXFormModelAdapter(form, stream, document));
+
+                if (form.TryGetValue("Resources", out var formResourcesValue) &&
+                    document.Reader.ResolveDictionary(formResourcesValue) is { } formResources)
+                    pendingResources.Enqueue(formResources);
             }
         }
 
@@ -890,16 +928,22 @@ public static class VeraPdfValidator
     private static List<IModelObject> CreateStructureContexts(
         string objectName,
         VeraPdf.Parser.Pd.PdfStructure structure,
-        PdfDocument document)
+        PdfDocument document,
+        string? flavour)
     {
-        var root = new PdStructTreeRootModelAdapter(structure, document.Reader);
+        var catalogLanguage = document.Catalog.Dictionary.TryGetValue("Lang", out var languageValue) &&
+                              document.Reader.ResolveReference(languageValue) is CosString language
+            ? language.Text
+            : null;
+        var root = new PdStructTreeRootModelAdapter(structure, document.Reader, catalogLanguage, flavour);
         var children = root.GetLinkedObjects("K");
-        var result = new List<IModelObject>(children);
+        var result = new List<IModelObject>();
+        var visited = new HashSet<CosDictionary>(ReferenceEqualityComparer.Instance);
         foreach (var child in children)
         {
-            if (child is IPDStructElem)
+            if (child is IPDStructElem && child is PdStructElemModelAdapter)
             {
-                AddDescendants(child, result);
+                AddDescendants(child, result, visited);
             }
         }
 
@@ -980,13 +1024,21 @@ public static class VeraPdfValidator
                                     elem.GetvalueS() == structureType).ToList();
     }
 
-    private static void AddDescendants(IModelObject node, List<IModelObject> result)
+    private static void AddDescendants(IModelObject node, List<IModelObject> result,
+        HashSet<CosDictionary> visited)
     {
-        foreach (var child in node.GetLinkedObjects("K"))
+        var pending = new Stack<IModelObject>();
+        pending.Push(node);
+        while (pending.TryPop(out var current))
         {
-            result.Add(child);
-            if (child is IPDStructElem)
-                AddDescendants(child, result);
+            if (current is not PdStructElemModelAdapter element || !visited.Add(element.Element))
+                continue;
+
+            result.Add(current);
+            var children = current.GetLinkedObjects("K");
+            for (var index = children.Count - 1; index >= 0; index--)
+                if (children[index] is IPDStructElem)
+                    pending.Push(children[index]);
         }
     }
 

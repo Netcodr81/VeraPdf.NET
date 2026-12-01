@@ -109,7 +109,7 @@ incomplete model traversal.
 | 6. XMP, RDF and extension schemas | Complete for native supported scope | External corpus/differential normalization and remaining full upstream schema coverage stay as conformance work |
 | 7. Features | Complete for native supported scope | External 26-file reference feature/report parity remains future conformance work |
 | 8. Metadata repair | Complete for native supported scope | Remaining fixer ownership/rollback semantics and before/after differential fixtures |
-| 9. PDF/UA, structure and WCAG accessibility | Partial | Complete reading order, linked structure, WCAG rules and reference corpus |
+| 9. PDF/UA, structure and WCAG accessibility | Partial | Table rules now cover explicit `/Headers`-to-`/ID` references and profile-specific scope-based inference; two official PDF/UA-1 corpus cases agree for clause 7.5 test 1. Broader reading-order semantics, ParentTree/MCID coverage beyond page and Form XObject content, remaining annotation/link rules, complete WCAG rules and broad reference-corpus agreement remain |
 | 10. Batch, policy and reports | Complete for native supported scope | XSLT and complete upstream report/policy formats |
 | 11. Reference-corpus validation | Partial | External PDF/A, PDF/UA, malformed, encrypted and ISO 32000 differential corpora |
 | 12. Package and application integration | Partial | NuGet signing/publishing, platform matrix and consumer examples |
@@ -375,13 +375,72 @@ Gate:
 
 ### Phase 9: PDF/UA, structure and WCAG accessibility
 
-**Status: Partial.** Role maps, language, Alt/ActualText, table/list/heading
-facts and bounded marked-content traversal are native. Complete reading order,
-linked structure, WCAG algorithms and corpus agreement remain.
+**Status: Partial.** The native rule engine now traverses structure `/K` children
+in depth-first reading order, deduplicates cyclic/repeated structure references,
+ignores marked-content-reference dictionaries as structure elements, follows
+explicit `/P` links for parent semantics, and inherits language through the
+structure ancestry and catalog. Native bounded model facts include role maps,
+Alt/ActualText, table/list/heading facts and marked-content presence. The
+structure-node `/K` content-item fact distinguishes integer MCIDs and `/MCR` or
+`/OBJR` entries from nested structure elements, including MCR dictionaries
+without an explicit `/Type`. The standalone `WcagContrast` API implements WCAG
+sRGB relative luminance and contrast ratios, plus normal-/large-text thresholds
+for caller-supplied colors. `SEMarkedContent.parentStructureElementObjectKey`
+resolves the indirect object key for its owning structure element; direct
+structure dictionaries remain unknown. Content-item artifact classification
+now walks the complete structure ancestry and returns unknown for cyclic or
+unresolvable parent links.
+
+This does not yet execute the complete PDF/UA-1, PDF/UA-2 or WTPDF/WCAG rule
+sets. In particular, rendering-derived text/background colors, ParentTree/MCID
+integrity beyond page and Form XObject content, broader reading-order semantics
+and pinned reference-corpus agreement remain unsupported or unknown. Native `PDPage`
+fact now checks page-content MCIDs against the page `/StructParents` ParentTree
+array in both directions, including direct integer kids, `/MCR` kids, nested
+number-tree nodes and explicit `/Pg` links. It is exercised with a generated
+test profile; no official profile rule was added for this fact. A native `PDXForm` fact checks Form
+XObject `/StructParents` arrays against MCIDs in the form stream and requires
+matching `/MCR /Stm` structure links; generated test-profile cases cover matching
+and mismatched MCIDs, keys and missing mappings. No official profile rule was
+added for this fact. The native annotation
+slice resolves singular `/StructParent` keys through direct or nested
+ParentTree number trees, applies `/RoleMap`, reads the parent structure element's
+`/Alt`, and checks that its `/OBJR /Obj` refers to that annotation. It feeds the
+PDF/UA-1 annotation rules through native `PDAnnot` validation. Annotation
+position versus the page CropBox is also evaluated when both rectangles are
+valid. These facts do not establish annotation array `/StructParents`/MCID
+consistency or all annotation requirements. The PDF/UA-1 Form XObject rule
+detects marked-content IDs in direct or named property dictionaries and follows
+`/Do` invocations through nested form resources; a marked form referenced more
+than once fails, while a form without MCIDs is unaffected. Annotation
+content-item reverse links remain unsupported.
+The PDF/UA-2 and WTPDF 1.0 accessibility rule for ISO 14289-2/WTPDF clause
+8.2.4 test 3 now resolves a structure element's explicit namespace `/RoleMapNS`
+and reports a mapping to a different tag in that namespace. The bundled rules
+are exercised against matching, non-matching and identity mappings.
+PDF/UA-1 table rules 7.2 tests 41-43 now analyze table row/column grids with
+`RowSpan` and `ColSpan`, including mismatched row widths and unequal column
+heights. PDF/UA-1 table rules 7.5 tests 1-2 and corresponding PDF/UA-2 and WTPDF 1.0
+rules now analyze table-cell associations. `/Headers` strings resolve against
+top-level `/ID` strings on `TH` descendants in the containing table;
+PDF/UA-2/WTPDF additionally infer associations from row/column position and
+`/Scope`, while PDF/UA-1 requires explicit references when `/Scope` does not
+cover all headers. Generated fixtures cover valid, undefined, missing and
+malformed references plus profile-specific automatic inference. The official
+veraPDF corpus PDF/UA-1 `7.5-t01-pass-a.pdf` and `7.5-t01-fail-a.pdf` cases
+match expected compliance for clause 7.5 test 1; source revision and CC BY 4.0
+attribution are recorded beside the fixtures. This is representative evidence
+for one rule, not broad accessibility corpus parity. Wider table semantics
+remain incomplete.
+The contrast helper does not infer colors from PDF paint operations,
+transparency, images or page compositing. Keep profile scopes distinct until
+fixtures prove shared semantics.
 
 - Complete role mapping, structure types, reading order, alternate text,
   table, list, heading and annotation semantics.
-- Port supported `veraPDF-wcag-algs` structure and contrast algorithms.
+- Port supported `veraPDF-wcag-algs` structure and contrast algorithms. The
+  current native contrast scope is sRGB-only and accepts explicit colors; it is
+  not a renderer or a PDF paint-state analyzer.
 - Keep PDF/UA-1, PDF/UA-2 and WCAG/WTPDF profiles separate until fixtures prove
   shared behavior.
 - Mark WTPDF/WCAG experimental scope explicitly if upstream does.
@@ -390,6 +449,31 @@ Gate:
 
 - the declared accessibility profiles execute native structure and WCAG checks;
 - corpus agreement exists for representative success/failure files.
+
+**Gate status: not met.** Generated tests cover ordered structure traversal,
+malformed cycles, nested/catalog language inheritance, WCAG sRGB contrast
+vectors, structure-node content-item classification and owning object keys,
+annotation ParentTree
+success/failure, OBJR target mismatch, PDF/UA-1
+annotation rule outcomes and CropBox boundaries, and Form XObject invocation
+counts including named properties and nested forms. Page-level ParentTree/MCID
+tests cover forward and reverse mappings, direct and nested number trees,
+integer and `/MCR` kids, explicit page links and unresolved named properties.
+Form-level ParentTree/MCID tests cover `/StructParents`, reverse `/MCR /Stm`
+links, mismatched MCIDs and missing parent-tree keys.
+Built-in table-rule tests cover rectangular tables, row spans, column spans,
+mismatched row widths, unequal column heights, explicit header-ID resolution,
+undefined/malformed references and PDF/UA-2/WTPDF scope-based association
+inference. The two attributed upstream corpus files confirm the PDF/UA-1
+clause 7.5 test 1 pass/fail outcomes only.
+The namespace rule is tested through both PDF/UA-2 and WTPDF 1.0 profile rules.
+The generated annotation PDFs are synthetic ISO 32000 structure/ParentTree/OBJR
+cases; annotation rule outcomes follow bundled ISO 14289-1:2014 clause 7.18.1,
+and Form XObject outcomes follow clause 7.20 test 2. These are documented
+behavior oracles, not independently captured veraPDF corpus results. The
+corpus cases do not establish parity beyond the single table rule. Unimplemented
+annotation MCID association, wider profile/rule coverage, rendered contrast
+and broad pinned corpus agreement prevent claiming completion.
 
 ### Phase 10: Batch, policy and reports
 

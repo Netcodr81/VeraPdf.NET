@@ -178,6 +178,89 @@ Phase 8 is complete for the explicitly declared release scope:
 - NuGet package project entries retain licenses and Phase 1–8 documentation.
 - No complete WCAG, PDF/UA or reference-corpus implementation is claimed.
 
+## Phase 9 accessibility increment
+
+**Status: Partial; exit criteria not met.** This increment extends native
+structure and annotation validation paths and adds a bounded WCAG contrast API:
+
+- Structure `/K` rule contexts retain depth-first reading order, deduplicate
+  repeated and cyclic structure-element references, and do not misclassify
+  `/MCR` dictionaries as structure elements.
+- The structure-node content-item fact recognizes integer MCIDs and `/MCR` or
+  `/OBJR` children, including `/MCR` dictionaries without `/Type`, while
+  excluding nested structure elements.
+- `SEMarkedContent.parentStructureElementObjectKey` reports the owning
+  structure element's indirect object key; direct dictionaries remain unknown.
+- Content-item artifact classification follows nested structure ancestry and
+  reports unknown for cyclic or unresolved parent links.
+- Parent semantics follow explicit `/P` references (with containing-tree
+  fallback); inherited language walks nested structure parents and falls back
+  to the catalog `/Lang` value.
+- `VeraPdf.Library.Accessibility.WcagContrast` calculates sRGB relative
+  luminance and contrast ratios, applies WCAG 2.1 text thresholds (4.5:1 normal,
+  3:1 large), and rejects non-finite/out-of-range components.
+- Annotation `/StructParent` resolves through direct or nested ParentTree
+  number trees. The native annotation adapter exposes parent role-map type,
+  object key and `/Alt`, confirms the annotation's `/OBJR /Obj` identity, and
+  classifies valid annotation rectangles against the page CropBox. Bundled
+  PDF/UA-1 annotation rules consume the matching-OBJR fact; a missing `/F`
+  annotation flag uses its PDF default value of zero.
+- The bundled PDF/UA-1 Form XObject rule detects MCIDs in direct or named
+  property dictionaries and follows `/Do` references through nested form
+  resources. Tagged forms invoked more than once fail; forms without MCIDs do
+  not fail this rule; unresolved/malformed evidence cannot produce a passing
+  result.
+- `PDPage` exposes a bidirectional page-content MCID/ParentTree consistency
+  fact. It checks `/StructParents` against the ParentTree array, direct integer
+  and `/MCR` structure kids, reverse array entries, nested number-tree nodes and
+  explicit `/Pg` links. A generated test profile exercises the fact; no official
+  profile rule was added.
+- `PDXForm` exposes a bidirectional form-content MCID/ParentTree consistency
+  fact. It checks the form `/StructParents` array and requires matching
+  structure `/MCR /Stm` links. Generated test-profile cases cover matching and
+  mismatched MCIDs, ParentTree keys and absent mappings; no official profile
+  rule was added.
+- The PDF/UA-2 and WTPDF 1.0 accessibility rule for clause 8.2.4 test 3 now
+  detects explicit namespace `/RoleMapNS` mappings to a different tag in that
+  namespace. Built-in profile tests cover illegal remapping, identity mapping
+  and a mapping for another tag.
+- PDF/UA-1 table rules 7.2 tests 41-43 now inspect table row/column grids with
+  `RowSpan` and `ColSpan`, including row-width and column-height mismatches.
+  PDF/UA-1 table rules 7.5 tests 1-2 and corresponding PDF/UA-2 and WTPDF 1.0
+  rules resolve `/Headers` strings against top-level `/ID` strings on `TH`
+  descendants in the containing table. PDF/UA-2/WTPDF infer row/column
+  associations using `/Scope` and table position; PDF/UA-1 does not. Generated
+  structures exercise valid, undefined, missing and malformed references and
+  profile-specific inference. The attributed veraPDF-corpus
+  `7.5-t01-pass-a.pdf`/`7.5-t01-fail-a.pdf` cases agree on PDF/UA-1 clause 7.5
+  test 1 outcomes.
+- Generated tests cover reading order, a cyclic tree, nested and catalog
+  language inheritance, known contrast vectors and invalid color inputs, direct
+  and nested ParentTree mappings, unmatched/mismatched associations, built-in
+  PDF/UA-1 Annot/Widget/Link rule pass/fail behavior, structure-node content
+  item classification and owning object keys, CropBox edge cases, explicit namespace role-map
+  outcomes in PDF/UA-2 and WTPDF rules, PDF/UA-1 table span-rule outcomes,
+  Form XObject invocation counts
+  including nested forms and named property-list MCIDs, and page/form-level
+  ParentTree/MCID forward and reverse mappings.
+- Annotation PDF fixtures are generated from small synthetic COS object graphs.
+  Their structure and ParentTree/OBJR expectations follow ISO 32000; PDF/UA-1
+  rule expectations follow the bundled ISO 14289-1:2014 clause 7.18.1 rule.
+  These are explicit local behavior oracles, not independently captured
+  upstream-corpus outcomes.
+- These two corpus fixtures establish agreement only for PDF/UA-1 clause 7.5
+  test 1, not broad reference-corpus agreement or full profile conformance.
+  The contrast API only evaluates caller-supplied sRGB colors and does not
+  render PDF paint state.
+
+Remaining Phase 9 work: full ParentTree/MCID consistency and reverse links
+beyond page and Form XObject content, including annotation content
+associations; wider table semantics; broader linked-structure and reading-order
+semantics; complete PDF/UA-1/PDF/UA-2/WTPDF/WCAG rule support; rendered
+contrast evidence; and broad independent reference-corpus fixtures across the
+declared rule scope. PDF/UA-1, PDF/UA-2 and WTPDF/WCAG scopes remain separate;
+unsupported evidence does not produce a compliance pass.
+
 The revised overall estimate is **85-90% complete**, low confidence. The
 remaining 10-15% is the complete reference rule/model traversal, WCAG/PDF/UA
 semantics, full XMP/RDF, in-place metadata repair, reference report transforms

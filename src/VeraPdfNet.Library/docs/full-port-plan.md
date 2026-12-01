@@ -145,6 +145,63 @@ Exit:
 - Keep PDF/UA-1, PDF/UA-2 and WTPDF variants separate unless a fixture proves
   shared behavior.
 
+Current native baseline is partial: ordered/cycle-safe structure `/K`
+traversal, `/P` ancestry and language inheritance are wired into validation.
+Structure-node `/K` content-item facts distinguish integer MCIDs and `/MCR` or
+`/OBJR` entries from nested structure elements, including MCR dictionaries with
+no `/Type` entry.
+Annotation validation resolves singular `/StructParent` through direct or
+nested ParentTree number trees, applies role mapping, exposes parent `/Alt`,
+checks `/OBJR /Obj` identity and evaluates valid annotation rectangles against
+CropBox; bundled PDF/UA-1 annotation rules consume that evidence. Generated
+success/failure and boundary PDFs document ISO 32000 structure semantics and
+the bundled ISO 14289-1:2014 rules as behavior oracles, not independently
+captured veraPDF corpus outcomes. The bundled PDF/UA-1 Form XObject rule checks
+MCID-bearing form invocation counts, including nested `/Do` references and
+named marked-content properties.
+
+Page content MCIDs are also checked in both directions against the page
+`/StructParents` ParentTree array, including nested number-tree nodes, integer
+and `/MCR` structure kids and explicit `/Pg` links. This is exposed as a native
+`PDPage` fact and exercised through generated test profiles; no additional
+official profile rule was introduced. Form XObject MCIDs are also checked in
+both directions against the form `/StructParents` ParentTree array and matching
+`/MCR /Stm` links. This is exposed as a native `PDXForm` fact and has generated
+positive and negative test-profile coverage; no official profile rule was
+introduced. Annotation content-array associations remain unsupported.
+
+ParentTree/MCID consistency beyond page and Form XObject content, broader
+reading-order and linked-structure semantics, complete profile/WCAG rules,
+renderer-derived contrast and independent reference-corpus agreement remain
+out of scope until implemented and tested. PDF/UA-1, PDF/UA-2 and WTPDF/WCAG
+must not be conflated.
+
+The PDF/UA-2 and WTPDF 1.0 accessibility clause 8.2.4 test 3 is now wired to
+the native `roleMapToSameNamespaceTag` fact. It detects explicit namespace
+`/RoleMapNS` entries mapping a structure type to a different type in the same
+namespace; the bundled rules have regression cases for offending, identity and
+unrelated mappings. Broader profile-rule coverage remains outstanding.
+The `SEMarkedContent.parentStructureElementObjectKey` fact resolves the
+owning indirect structure-element key and leaves direct dictionaries unknown.
+The content-item artifact fact now follows nested `/P` ancestry and remains
+unknown if the parent chain cycles or cannot be resolved.
+
+The PDF/UA-1 table rules 7.2 tests 41-43 now evaluate table grids with row and
+column spans. Generated fixtures cover matching layouts and mismatched row
+widths/column heights. PDF/UA-1 table rules 7.5 tests 1-2 and corresponding
+PDF/UA-2 and WTPDF 1.0 rules resolve `/Headers` strings against top-level `/ID`
+strings on `TH` descendants in the containing table. PDF/UA-2 and WTPDF also
+infer row/column associations using `/Scope` and table position; PDF/UA-1 does
+not apply that inference. Generated fixtures cover valid, undefined, missing
+and malformed references and profile-specific inference. Two attributed
+veraPDF-corpus PDF/UA-1 samples agree for clause 7.5 test 1. Complete table
+semantics remain unsupported.
+
+The corpus cases are `7.5-t01-pass-a.pdf` and `7.5-t01-fail-a.pdf` from
+`veraPDF-corpus` revision `377728596647e40edf16003d68d620773ce96ec5` under
+`PDF_UA-1/7.5 Tables` (CC BY 4.0). Their outcomes are evidence only for that
+single rule and do not establish broad accessibility parity.
+
 Exit:
 
 - all supported PDF/UA/WTPDF/WCAG profiles execute through the native engine;

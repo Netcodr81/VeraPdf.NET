@@ -8,6 +8,7 @@ using VeraPdf.Parser.Parser;
 using VeraPdf.Parser.Pd;
 using VeraPdf.Model.Operator;
 using VeraPdf.Library.Validation.Gf.Model.Cos;
+using VeraPdf.Library.Accessibility;
 using VeraPdf.Model.External;
 using VeraPdf.Model.CosLayer;
 
@@ -359,6 +360,10 @@ public sealed class PdPageModelAdapter : GenericModelObject, IPDPage
         _document.Reader.ResolveDictionary(group)?.TryGetValue("CS", out _) == true;
 
     public bool? GetcontainsAA() => _page.Dictionary.TryGetValue("AA", out _);
+
+    public bool? GethasConsistentParentTreeMcids() =>
+        PdfPageStructureConsistency.HasConsistentParentTreeMcids(_page, _document);
+
     public string? GetTabs() => _page.GetName("Tabs");
     public string? Getorientation() => PdDocumentModelAdapter.GetPageOrientation(_page, _document);
     public string? GetoutputColorSpace() => null;
@@ -490,7 +495,7 @@ public sealed class PdResourcesModelAdapter : GenericModelObject, IPDResources
                     entry.Stream is not null,
                     resources: _resources)
                 : subtype == "Form"
-                    ? new PdXFormModelAdapter(entry.Dictionary)
+                    ? new PdXFormModelAdapter(entry.Dictionary, entry.Stream, _document)
                     : new PdXObjectModelAdapter(entry.Dictionary));
         }
 
@@ -1522,10 +1527,19 @@ internal sealed class Jpeg2000ModelAdapter : GenericModelObject, IJPEG2000
 public sealed class PdXFormModelAdapter : GenericModelObject, IPDXForm
 {
     private readonly CosDictionary _form;
+    private readonly CosStream? _formStream;
+    private readonly PdfDocument? _document;
 
     public PdXFormModelAdapter(CosDictionary form) : base("PDXForm")
     {
         _form = form;
+    }
+
+    internal PdXFormModelAdapter(CosDictionary form, CosStream? formStream, PdfDocument document)
+        : this(form)
+    {
+        _formStream = formStream;
+        _document = document;
     }
 
     public string? GetSubtype2() =>
@@ -1536,7 +1550,17 @@ public sealed class PdXFormModelAdapter : GenericModelObject, IPDXForm
 
     public bool? GetcontainsPS() => _form.TryGetValue("PS", out _);
     public bool? GetcontainsRef() => _form.TryGetValue("Ref", out _);
-    public bool? GetisUniqueSemanticParent() => null;
+
+    public bool? GetisUniqueSemanticParent() =>
+        _formStream is not null && _document is not null
+            ? PdfFormXObjectSemantics.HasUniqueSemanticParent(_form, _formStream, _document)
+            : null;
+
+    public bool? GethasConsistentParentTreeMcids() =>
+        _formStream is not null && _document is not null
+            ? PdfPageStructureConsistency.HasConsistentParentTreeMcids(_formStream, _document)
+            : null;
+
     public bool? GetisInherited() => null;
 
     public string? GetSubtype() =>
@@ -2095,6 +2119,8 @@ public class PdAnnotModelAdapter : GenericModelObject, IPDAnnot
 {
     protected readonly PdfAnnotation Annotation;
     protected readonly PdfDocument? Document;
+    private readonly CosDictionary? _structureParent;
+    private readonly PdfPage? _page;
 
     protected PdAnnotModelAdapter(
         PdfAnnotation annotation,
@@ -2103,6 +2129,13 @@ public class PdAnnotModelAdapter : GenericModelObject, IPDAnnot
     {
         Annotation = annotation;
         Document = document;
+        _structureParent = document is null
+            ? null
+            : PdfStructureAssociations.GetParentElement(annotation, document);
+        _page = document is null
+            ? null
+            : document.Pages.FirstOrDefault(page => page.GetAnnotations(document)
+                .Any(candidate => ReferenceEquals(candidate.Dictionary, annotation.Dictionary)));
     }
 
     public static IPDAnnot FromParserValue(PdfAnnotation annotation)
@@ -2139,7 +2172,7 @@ public class PdAnnotModelAdapter : GenericModelObject, IPDAnnot
 
     public string? GetSubtype() => Annotation.GetName("Subtype");
     public double? GetCA() => Annotation.GetReal("CA");
-    public long? GetF() => Annotation.GetInteger("F");
+    public long? GetF() => Annotation.GetInteger("F") ?? 0;
 
     public string? GetAP()
     {
@@ -2195,17 +2228,51 @@ public class PdAnnotModelAdapter : GenericModelObject, IPDAnnot
 
     public bool? GetcontainsA() => Annotation.Dictionary.TryGetValue("A", out _);
     public bool? GetcontainsAA() => Annotation.Dictionary.TryGetValue("AA", out _);
-    public string? GetstructParentType() => null;
-    public string? GetstructParentStandardType() => null;
-    public string? GetstructParentObjectKey() => null;
+
+    public string? GetstructParentType() => Document is null
+        ? null
+        : PdfStructureAssociations.GetStructureType(_structureParent, Document);
+
+    public string? GetstructParentStandardType() => Document is null
+        ? null
+        : PdfStructureAssociations.GetStandardStructureType(_structureParent, Document);
+
+    public string? GetstructParentObjectKey() => Document is null || _structureParent is null
+        ? null
+        : PdfStructureAssociations.GetObjectKey(_structureParent, Document);
+
     public bool? GetcontainsLang() => Annotation.Dictionary.TryGetValue("Lang", out _);
 
     public string? GetContents() => Annotation.Get("Contents") is CosString value
         ? value.Text
         : null;
 
-    public string? GetAlt() => null;
-    public bool? GetisOutsideCropBox() => null;
+    public string? GetAlt() => Document is null
+        ? null
+        : PdfStructureAssociations.GetAlternateText(_structureParent, Document);
+
+    public bool? GethasMatchingObjectReference() => Document is null
+        ? null
+        : PdfStructureAssociations.HasMatchingObjectReference(Annotation, _structureParent, Document);
+
+    public bool? GetisOutsideCropBox()
+    {
+        if (Document is null || _page is null || ReadRect() is not { } rectangle ||
+            _page.GetCropBox(Document) is not {Length: >= 4} cropBox ||
+            cropBox.Any(component => !double.IsFinite(component)))
+            return null;
+
+        var left = Math.Min(rectangle[0], rectangle[2]);
+        var right = Math.Max(rectangle[0], rectangle[2]);
+        var bottom = Math.Min(rectangle[1], rectangle[3]);
+        var top = Math.Max(rectangle[1], rectangle[3]);
+        var cropLeft = Math.Min(cropBox[0], cropBox[2]);
+        var cropRight = Math.Max(cropBox[0], cropBox[2]);
+        var cropBottom = Math.Min(cropBox[1], cropBox[3]);
+        var cropTop = Math.Max(cropBox[1], cropBox[3]);
+        return right <= cropLeft || left >= cropRight || top <= cropBottom || bottom >= cropTop;
+    }
+
     public bool? GetisArtifact() => null;
 
     private double[]? ReadRect()
@@ -2224,7 +2291,7 @@ public class PdAnnotModelAdapter : GenericModelObject, IPDAnnot
                 CosReal real => real.Value,
                 _ => double.NaN
             };
-            if (double.IsNaN(result[index]))
+            if (!double.IsFinite(result[index]))
                 return null;
         }
 
@@ -3274,11 +3341,16 @@ internal sealed class PdStructTreeRootModelAdapter : GenericModelObject, IPDStru
     private readonly PdfStructure _structure;
     private readonly PdfDocumentReader _reader;
     private readonly CosDictionary? _roleMap;
+    private readonly string? _documentLanguage;
+    private readonly string? _flavour;
 
-    public PdStructTreeRootModelAdapter(PdfStructure structure, PdfDocumentReader reader) : base("PDStructTreeRoot")
+    public PdStructTreeRootModelAdapter(PdfStructure structure, PdfDocumentReader reader,
+        string? documentLanguage = null, string? flavour = null) : base("PDStructTreeRoot")
     {
         _structure = structure;
         _reader = reader;
+        _documentLanguage = documentLanguage;
+        _flavour = flavour;
         _roleMap = structure.Dictionary.TryGetValue("RoleMap", out var roleMapValue)
             ? reader.ResolveDictionary(roleMapValue)
             : null;
@@ -3320,19 +3392,26 @@ internal sealed class PdStructTreeRootModelAdapter : GenericModelObject, IPDStru
             return Array.Empty<PdStructElemModelAdapter>();
         var resolved = _reader.ResolveReference(kValue);
         if (resolved is CosDictionary dictionary)
+        {
+            if (!dictionary.TryGetValue("S", out _))
+                return Array.Empty<PdStructElemModelAdapter>();
             return
             [
-                PdStructElemModelAdapter.FromParserValue(dictionary, _reader, _roleMap) as PdStructElemModelAdapter
+                PdStructElemModelAdapter.FromParserValue(dictionary, _reader, _roleMap,
+                    documentLanguage: _documentLanguage, flavour: _flavour) as PdStructElemModelAdapter
                 ?? throw new InvalidOperationException("Structure element adapter creation failed.")
             ];
+        }
+
         if (resolved is not CosArray array)
             return Array.Empty<PdStructElemModelAdapter>();
         var result = new List<PdStructElemModelAdapter>();
         foreach (var item in array.Values)
         {
             var child = _reader.ResolveDictionary(item);
-            if (child is not null)
-                result.Add(PdStructElemModelAdapter.FromParserValue(child, _reader, _roleMap) as PdStructElemModelAdapter
+            if (child is not null && child.TryGetValue("S", out _))
+                result.Add(PdStructElemModelAdapter.FromParserValue(child, _reader, _roleMap,
+                               documentLanguage: _documentLanguage, flavour: _flavour) as PdStructElemModelAdapter
                            ?? throw new InvalidOperationException("Structure element adapter creation failed."));
         }
 

@@ -72,6 +72,19 @@ public class FullPortInventoryTests
     }
 
     [Fact]
+    public void InventoryReportsNativeAccessibilityWorkAsPartial()
+    {
+        var inventory = FullPortInventory.Build();
+
+        Assert.Contains(inventory.ReferenceComponents,
+            component => component.Name == "wcag-validation"
+                         && component.Status == CompatibilityStatus.Partial);
+        Assert.Contains(inventory.Workstreams,
+            workstream => workstream.Name == "Complete PDF/UA and WTPDF/WCAG validation"
+                          && workstream.Status == CompatibilityStatus.Partial);
+    }
+
+    [Fact]
     public void DifferentialCorpusManifestHasValidRowsAndCategories()
     {
         var path = Path.Combine(AppContext.BaseDirectory, "full-port-corpus.tsv");

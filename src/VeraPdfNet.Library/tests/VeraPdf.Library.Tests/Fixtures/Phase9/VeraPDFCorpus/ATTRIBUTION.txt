@@ -1,0 +1,14 @@
+These PDF test files are from the veraPDF corpus:
+
+Repository: https://github.com/veraPDF/veraPDF-corpus
+Revision: 377728596647e40edf16003d68d620773ce96ec5
+Directory: PDF_UA-1/7.5 Tables
+License: Creative Commons Attribution 4.0 International (CC BY 4.0)
+License URL: https://creativecommons.org/licenses/by/4.0/
+
+Files:
+- 7.5-t01-pass-a.pdf
+- 7.5-t01-fail-a.pdf
+
+The corpus README describes its PDF/UA tests as atomic and self-documented by
+their outlines. The original filenames and contents are preserved.

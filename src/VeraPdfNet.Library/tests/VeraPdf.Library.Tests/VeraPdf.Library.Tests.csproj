@@ -31,5 +31,6 @@
     <None Include="..\reference\xmp-localized-reference.tsv" Link="xmp-localized-reference.tsv" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\reference\phase2-xmp-reference.tsv" Link="phase2-xmp-reference.tsv" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\reference\full-port-corpus.tsv" Link="full-port-corpus.tsv" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Fixtures\Phase9\VeraPDFCorpus\*.pdf" Link="phase9-corpus\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

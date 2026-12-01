@@ -152,7 +152,8 @@ public static class FullPortInventory
             new ReferenceComponentEntry("validation-model", 312, CompatibilityStatus.Partial, "VeraPdf.Library.Core/Validation"),
             new ReferenceComponentEntry("feature-reporting", 26, CompatibilityStatus.Partial, "VeraPdf.Library.Core/Features"),
             new ReferenceComponentEntry("metadata-fixer", 10, CompatibilityStatus.Partial, "VeraPdf.Library.Core/Metadata"),
-            new ReferenceComponentEntry("wcag-validation", 102, CompatibilityStatus.Missing, "No complete release scope")
+            new ReferenceComponentEntry("wcag-validation", 102, CompatibilityStatus.Partial,
+                "Native structure/annotation validation and explicit-color contrast only")
         });
         var workstreams = Array.AsReadOnly(new[]
         {
@@ -168,8 +169,8 @@ public static class FullPortInventory
                 "Supported profile rules execute through a complete model traversal."),
             NewWorkstream("Complete XMP and repair dependencies", CompatibilityStatus.Partial, "Library",
                 "Representative and malformed XMP and repair fixtures pass natively."),
-            NewWorkstream("Complete PDF/UA and WTPDF/WCAG validation", CompatibilityStatus.Missing, "Library",
-                "Supported accessibility profiles execute and report differential results."),
+            NewWorkstream("Complete PDF/UA and WTPDF/WCAG validation", CompatibilityStatus.Partial, "Library",
+                "Native supported accessibility rules execute with representative reference outcomes."),
             NewWorkstream("Complete feature/report/processing integrations", CompatibilityStatus.Partial, "Library",
                 "Feature and processing work has implementation, fixtures and reports."),
             NewWorkstream("Run corpus and release gates", CompatibilityStatus.Partial, "Release",

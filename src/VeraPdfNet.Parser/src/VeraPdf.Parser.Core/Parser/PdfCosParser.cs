@@ -49,11 +49,15 @@ public sealed class PdfCosParser
 
         if (token.Type == PdfTokenType.Keyword &&
             System.Text.Encoding.Latin1.GetString(token.Bytes ?? []) == "R" &&
-            _integers.Count == 2)
+            _integers.Count >= 2)
         {
-            var objectNumber = _integers.Dequeue();
-            var generation = _integers.Dequeue();
-            return new CosIndirectReference(objectNumber, generation);
+            var integerValues = _integers.ToArray();
+            _integers.Clear();
+            for (var index = 0; index < integerValues.Length - 2; index++)
+                _queuedValues.Enqueue(new CosInteger(integerValues[index]));
+            _queuedValues.Enqueue(new CosIndirectReference(
+                integerValues[^2], integerValues[^1]));
+            return _queuedValues.Dequeue();
         }
 
         if (_integers.Count > 0)
