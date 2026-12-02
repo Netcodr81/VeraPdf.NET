@@ -12,12 +12,13 @@ namespace VeraPdf.Library.Validation.Gf.Model.Pd;
 
 public sealed class PdStructElemModelAdapter : GenericModelObject, IPDStructElem, ISEDocument,
     ISEDocumentFragment, ISEArtifact, ISEPart, ISEDiv, ISEP, ISEH, ISEHn, ISESpan,
-    ISEL, ISELI, ISELbl, ISELBody, ISETable, ISETHead, ISETBody, ISETFoot,
+    ISEL, ISELI, ISELbl, ISELBody, ISETable, ISETHead, ISETBody, ISETFoot, ISEForm,
     ISETR, ISETD, ISETH, ISECaption, ISEFigure, ISEFormula, ISECode, ISEQuote,
     ISELink, ISEAnnot, ISEAside, ISEIndex, ISENonStruct, ISENonStandard,
     ISEMarkedContent
 {
     private const string InvalidHeaderIdentifier = "<invalid>";
+    private const int MaximumStructureTreeNodes = 100_000;
     private readonly CosDictionary _element;
     private readonly PdfDocumentReader _reader;
     private readonly CosDictionary? _roleMap;
@@ -55,6 +56,7 @@ public sealed class PdStructElemModelAdapter : GenericModelObject, IPDStructElem
     }
 
     internal CosDictionary Element => _element;
+    internal string? NamespaceUrl => ReadNamespaceUri(NamespaceDictionary);
 
     public string? GetparentStandardType()
     {
@@ -62,7 +64,7 @@ public sealed class PdStructElemModelAdapter : GenericModelObject, IPDStructElem
         if (parent is null)
             return null;
         var parentType = ReadName(parent, "S");
-        return ResolveStandardType(parentType);
+        return ResolveStandardType(parentType, parent);
     }
 
     public string? GetnamespaceAndTag()
@@ -96,11 +98,44 @@ public sealed class PdStructElemModelAdapter : GenericModelObject, IPDStructElem
     public string? GetAlt() => ReadString("Alt");
     public string? GetActualText() => ReadString("ActualText");
     public string? GetE() => ReadString("E");
+    public string? GetnoteID() => ReadNoteId(_element);
+
+    public bool? GethasDuplicateNoteID()
+    {
+        var noteId = GetnoteID();
+        if (noteId is null)
+            return false;
+
+        var matchingNoteCount = 0;
+        foreach (var element in GetStructureElementsInReadingOrder())
+        {
+            if (ResolveStandardType(ReadName(element, "S"), element) != "Note")
+                continue;
+
+            var candidateId = ReadNoteId(element);
+            if (candidateId is not null &&
+                string.Equals(candidateId, noteId, StringComparison.Ordinal) &&
+                ++matchingNoteCount > 1)
+                return true;
+        }
+
+        return false;
+    }
 
     public bool? GetcircularMappingExist()
     {
         var type = ReadName(_element, "S");
-        if (type is null || _roleMap is null)
+        if (type is null)
+            return false;
+        if (_element.TryGetValue("NS", out var namespaceValue))
+        {
+            var namespaceDictionary = _reader.ResolveDictionary(namespaceValue);
+            return namespaceDictionary is null
+                ? null
+                : HasNamespaceRoleMapCycle(type, namespaceDictionary);
+        }
+
+        if (_roleMap is null)
             return false;
         var visited = new HashSet<string>(StringComparer.Ordinal);
         while (type is not null && visited.Add(type))
@@ -118,15 +153,38 @@ public sealed class PdStructElemModelAdapter : GenericModelObject, IPDStructElem
     public string? GetroleMapToSameNamespaceTag()
     {
         var type = ReadName(_element, "S");
-        var namespaceDictionary = NamespaceDictionary;
-        if (type is null ||
-            namespaceDictionary is null ||
-            !namespaceDictionary.TryGetValue("RoleMapNS", out var roleMapValue) ||
-            _reader.ResolveDictionary(roleMapValue) is not { } roleMap ||
-            !roleMap.TryGetValue(type, out var mappedValue) ||
-            _reader.ResolveReference(mappedValue) is not CosName mappedType ||
-            mappedType.Text == type)
+        if (type is null || !_element.TryGetValue("NS", out var namespaceValue))
             return null;
+        if (_reader.ResolveDictionary(namespaceValue) is not { } namespaceDictionary)
+            throw new NotSupportedException("The structure element namespace cannot be resolved.");
+        if (!namespaceDictionary.TryGetValue("RoleMapNS", out var roleMapValue))
+            return null;
+        if (_reader.ResolveDictionary(roleMapValue) is not { } roleMap)
+            throw new NotSupportedException("The namespace role map cannot be resolved.");
+        if (!roleMap.TryGetValue(type, out var mappedValue))
+            return null;
+
+        var mapped = _reader.ResolveReference(mappedValue);
+        if (mapped is CosArray {Values.Count: 2} mapping)
+        {
+            if (_reader.ResolveReference(mapping.Values[0]) is not CosName mappedType ||
+                _reader.ResolveDictionary(mapping.Values[1]) is not { } targetNamespace)
+                throw new NotSupportedException("A namespace role mapping is malformed or unresolved.");
+            if (mappedType.Text == type)
+                return null;
+
+            var sourceUri = ReadRequiredNamespaceUri(namespaceDictionary);
+            var targetUri = ReadRequiredNamespaceUri(targetNamespace);
+            if (!ReferenceEquals(namespaceDictionary, targetNamespace) &&
+                (sourceUri is null || !string.Equals(sourceUri, targetUri, StringComparison.Ordinal)))
+                return null;
+        }
+        else if (mapped is not CosName directMappedType || directMappedType.Text == type)
+        {
+            if (mapped is not CosName)
+                throw new NotSupportedException("A namespace role mapping is malformed or unresolved.");
+            return null;
+        }
 
         var uri = ReadNamespaceUri(namespaceDictionary);
         return uri is null ? type : uri + ":" + type;
@@ -136,39 +194,54 @@ public sealed class PdStructElemModelAdapter : GenericModelObject, IPDStructElem
 
     public bool? GetisGrouping()
     {
-        var type = ReadName(_element, "S");
-        return type is not null &&
-               type is "Document" or "Part" or "Div" or "Sect" or "Art" or "BlockQuote" or
-                   "TOC" or "TOCI" or "Index" or "Table" or "L" or "BibEntry";
+        var type = GetstandardType();
+        if (type is null)
+            throw new NotSupportedException("The structure element's standard type cannot be resolved.");
+        return type is "Document" or "Part" or "Div" or "Sect" or "Art" or "BlockQuote" or
+            "TOC" or "TOCI" or "Index" or "Table" or "L" or "BibEntry";
     }
 
     public string? GetkidsStandardTypes()
     {
         if (!_element.TryGetValue("K", out var kValue))
-            return null;
+            return string.Empty;
         var resolved = _reader.ResolveReference(kValue);
         var types = new List<string>();
         if (resolved is CosArray array)
         {
             foreach (var item in array.Values)
-            {
-                var child = _reader.ResolveDictionary(item);
-                if (child is not null)
-                {
-                    var type = ResolveStandardType(ReadName(child, "S"));
-                    if (type is not null)
-                        types.Add(type);
-                }
-            }
+                AddStandardType(item, types);
         }
         else if (resolved is CosDictionary dictionary)
         {
-            var type = ResolveStandardType(ReadName(dictionary, "S"));
-            if (type is not null)
-                types.Add(type);
+            AddStandardType(dictionary, types);
+        }
+        else if (resolved is not CosInteger)
+            throw new NotSupportedException("The structure element has an unsupported /K value.");
+
+        return string.Join("&", types);
+    }
+
+    private void AddStandardType(CosValue? value, ICollection<string> types)
+    {
+        var resolved = value is null ? null : _reader.ResolveReference(value);
+        if (resolved is CosInteger)
+            return;
+        if (resolved is not CosDictionary dictionary)
+            throw new NotSupportedException("The structure element has an unresolved or unsupported /K child.");
+
+        var childType = ReadName(dictionary, "S");
+        if (childType is null)
+        {
+            if (IsContentItem(dictionary))
+                return;
+            throw new NotSupportedException("The structure element has a /K child without a recognized type.");
         }
 
-        return types.Count == 0 ? null : string.Join("&", types);
+        var standardType = ResolveStandardType(childType, dictionary);
+        if (standardType is null)
+            throw new NotSupportedException("The structure element has a /K child with an unresolved standard type.");
+        types.Add(standardType);
     }
 
     public bool? GethasContentItems()
@@ -219,8 +292,17 @@ public sealed class PdStructElemModelAdapter : GenericModelObject, IPDStructElem
     public bool? GetisNotMappedToStandardType()
     {
         var type = ReadName(_element, "S");
-        return type is not null &&
-               ResolveStandardType(type) is null;
+        if (type is null)
+            return false;
+        if (!_element.TryGetValue("NS", out var namespaceValue))
+            return ResolveStandardType(type, _element) is null;
+        if (_reader.ResolveDictionary(namespaceValue) is not { } namespaceDictionary)
+            throw new NotSupportedException("The structure element namespace cannot be resolved.");
+
+        return !IsMappedToStandardNamespace(
+            type,
+            namespaceDictionary,
+            new Dictionary<CosDictionary, HashSet<string>>(ReferenceEqualityComparer.Instance));
     }
 
     public IReadOnlyList<string>? GetparentsTags()
@@ -273,29 +355,206 @@ public sealed class PdStructElemModelAdapter : GenericModelObject, IPDStructElem
 
     public bool? GethasCorrectNestingLevel()
     {
-        var type = ReadName(_element, "S");
-        if (type is "H")
-            return true;
-        if (type is "H1" or "H2" or "H3" or "H4" or "H5" or "H6")
-            return true;
-        return null;
+        var headingLevel = GetHeadingLevel(ResolveStandardType(ReadName(_element, "S"), _element));
+        if (headingLevel is null)
+            return null;
+        if (!_reader.Trailer.TryGetValue("Root", out var catalogValue) ||
+            _reader.ResolveDictionary(catalogValue) is not { } catalog ||
+            !catalog.TryGetValue("StructTreeRoot", out var structureValue) ||
+            _reader.ResolveDictionary(structureValue) is not { } structure ||
+            !structure.TryGetValue("K", out var rootKids))
+            throw HeadingSequenceUnavailable();
+
+        var pending = new Stack<CosValue>();
+        var visitedElements = new HashSet<CosDictionary>(ReferenceEqualityComparer.Instance);
+        var visitedArrays = new HashSet<CosArray>(ReferenceEqualityComparer.Instance);
+        pending.Push(rootKids);
+        int? previousHeadingLevel = null;
+        var visitedNodeCount = 0;
+        while (pending.TryPop(out var value))
+        {
+            if (++visitedNodeCount > MaximumStructureTreeNodes)
+                throw HeadingSequenceUnavailable();
+
+            var resolved = _reader.ResolveReference(value);
+            if (resolved is null)
+                throw HeadingSequenceUnavailable();
+            if (resolved is CosArray array)
+            {
+                if (!visitedArrays.Add(array))
+                    throw HeadingSequenceUnavailable();
+                for (var index = array.Values.Count - 1; index >= 0; index--)
+                {
+                    if (array.Values[index] is not { } child)
+                        throw HeadingSequenceUnavailable();
+                    pending.Push(child);
+                }
+
+                continue;
+            }
+
+            if (resolved is CosInteger)
+                continue;
+            if (resolved is not CosDictionary candidate)
+                throw HeadingSequenceUnavailable();
+
+            var type = ReadName(candidate, "S");
+            if (type is null)
+            {
+                if (candidate.TryGetValue("K", out _))
+                    throw HeadingSequenceUnavailable();
+                continue;
+            }
+
+            if (!visitedElements.Add(candidate))
+                throw HeadingSequenceUnavailable();
+
+            if (ReferenceEquals(candidate, _element))
+            {
+                var previousLevel = previousHeadingLevel;
+                return previousLevel is null
+                    ? headingLevel == 1
+                    : headingLevel <= previousLevel.Value + 1;
+            }
+
+            var candidateHeadingLevel = GetHeadingLevel(ResolveStandardType(type, candidate));
+            if (candidateHeadingLevel is { } level)
+                previousHeadingLevel = level;
+
+            if (candidate.TryGetValue("K", out var childValue))
+                pending.Push(childValue);
+        }
+
+        throw HeadingSequenceUnavailable();
     }
 
     public long? GetnestingLevel()
     {
-        var type = ReadName(_element, "S");
-        if (type is "H")
-            return null;
-        if (type?.Length == 2 && type[0] == 'H' &&
-            type[1] is >= '1' and <= '6')
-            return type[1] - '0';
-        return null;
+        return GetHeadingLevel(ResolveStandardType(ReadName(_element, "S"), _element));
     }
+
+    private static int? GetHeadingLevel(string? standardType) =>
+        standardType is {Length: 2} && standardType[0] == 'H' &&
+        standardType[1] is >= '1' and <= '6'
+            ? standardType[1] - '0'
+            : null;
+
+    private static NotSupportedException HeadingSequenceUnavailable() =>
+        new("The heading sequence cannot be established from the PDF structure tree.");
+
+    private string? ReadNoteId(CosDictionary element)
+    {
+        if (!element.TryGetValue("ID", out var value))
+            return null;
+        return _reader.ResolveReference(value) is CosString text
+            ? text.Text
+            : throw new NotSupportedException("A structure element ID is not a PDF string.");
+    }
+
+    private IEnumerable<CosDictionary> GetStructureElementsInReadingOrder()
+    {
+        if (!_reader.Trailer.TryGetValue("Root", out var catalogValue) ||
+            _reader.ResolveDictionary(catalogValue) is not { } catalog ||
+            !catalog.TryGetValue("StructTreeRoot", out var structureValue) ||
+            _reader.ResolveDictionary(structureValue) is not { } structure ||
+            !structure.TryGetValue("K", out var rootKids))
+            throw StructureTreeUnavailable();
+
+        var pending = new Stack<CosValue>();
+        var visitedElements = new HashSet<CosDictionary>(ReferenceEqualityComparer.Instance);
+        var visitedArrays = new HashSet<CosArray>(ReferenceEqualityComparer.Instance);
+        pending.Push(rootKids);
+        var visitedNodeCount = 0;
+        while (pending.TryPop(out var value))
+        {
+            if (++visitedNodeCount > MaximumStructureTreeNodes)
+                throw StructureTreeUnavailable();
+
+            var resolved = _reader.ResolveReference(value);
+            if (resolved is null)
+                throw StructureTreeUnavailable();
+            if (resolved is CosArray array)
+            {
+                if (!visitedArrays.Add(array))
+                    throw StructureTreeUnavailable();
+                for (var index = array.Values.Count - 1; index >= 0; index--)
+                {
+                    if (array.Values[index] is not { } child)
+                        throw StructureTreeUnavailable();
+                    pending.Push(child);
+                }
+
+                continue;
+            }
+
+            if (resolved is CosInteger)
+                continue;
+            if (resolved is not CosDictionary candidate)
+                throw StructureTreeUnavailable();
+
+            var type = ReadName(candidate, "S");
+            if (type is null)
+            {
+                if (candidate.TryGetValue("S", out _) ||
+                    candidate.TryGetValue("K", out _) ||
+                    !(candidate.TryGetValue("MCID", out _) ||
+                      candidate.TryGetValue("Obj", out _) ||
+                      ReadName(candidate, "Type") is "MCR" or "OBJR"))
+                    throw StructureTreeUnavailable();
+                continue;
+            }
+
+            if (!visitedElements.Add(candidate))
+                throw StructureTreeUnavailable();
+
+            yield return candidate;
+            if (candidate.TryGetValue("K", out var childValue))
+                pending.Push(childValue);
+        }
+    }
+
+    private static NotSupportedException StructureTreeUnavailable() =>
+        new("The structure tree cannot be evaluated reliably.");
 
     public string? GetListNumbering()
     {
         var value = ReadAttribute("ListNumbering");
         return value is CosName name ? name.Text : null;
+    }
+
+    public string? GetroleAttribute() => ReadAttribute("Role") switch
+    {
+        CosString value => value.Text,
+        CosName value => value.Text,
+        _ => null
+    };
+
+    public bool? GethasOneInteractiveChild()
+    {
+        if (!TryGetStructureChildren(out var children))
+            return null;
+        if (children.Count != 1)
+            return false;
+        if (!TryReadWidgetObjectReference(children[0], out var isObjectReference, out var isWidget))
+            return null;
+        return isObjectReference && isWidget;
+    }
+
+    public long? GetwidgetAnnotsCount()
+    {
+        if (!TryGetStructureChildren(out var children))
+            return null;
+
+        long count = 0;
+        foreach (var child in children)
+        {
+            if (!TryReadWidgetObjectReference(child, out var isObjectReference, out var isWidget))
+                return null;
+            if (isObjectReference && isWidget)
+                count++;
+        }
+
+        return count;
     }
 
     public bool? GetcontainsLabels()
@@ -319,7 +578,7 @@ public sealed class PdStructElemModelAdapter : GenericModelObject, IPDStructElem
             .SelectMany(row => row)
             .Where(cell => cell is not null)
             .Select(cell => cell!)
-            .Where(cell => ResolveStandardType(ReadName(cell.Element, "S")) == "TD")
+            .Where(cell => ResolveStandardType(ReadName(cell.Element, "S"), cell.Element) == "TD")
             .DistinctBy(cell => cell.Element, ReferenceEqualityComparer.Instance);
         foreach (var cell in cells)
         {
@@ -345,12 +604,19 @@ public sealed class PdStructElemModelAdapter : GenericModelObject, IPDStructElem
     public long? GetwrongColumnSpan() => GetTableLayout()?.WrongColumnSpan;
     public long? GetColSpan() => ReadInteger("ColSpan");
     public long? GetRowSpan() => ReadInteger("RowSpan");
-    public bool? GethasIntersection() => null;
+
+    public bool? GethasIntersection()
+    {
+        var table = FindNearestTableAncestor();
+        return table is not null && GetTableLayout(table) is { } layout
+            ? layout.IntersectingCells.Contains(_element)
+            : null;
+    }
 
     public bool? GethasConnectedHeader()
     {
         var table = FindNearestTableAncestor();
-        if (table is null || GetTableLayout(table) is not { } layout)
+        if (table is null || GetNonIntersectingTableLayout(table) is not { } layout)
             return null;
         if (AllHeadersHaveScope(layout))
             return null;
@@ -367,7 +633,7 @@ public sealed class PdStructElemModelAdapter : GenericModelObject, IPDStructElem
             .SelectMany(row => row)
             .Where(cell => cell is not null)
             .Select(cell => cell!)
-            .Where(cell => ResolveStandardType(ReadName(cell.Element, "S")) == "TH")
+            .Where(cell => ResolveStandardType(ReadName(cell.Element, "S"), cell.Element) == "TH")
             .DistinctBy(cell => cell.Element, ReferenceEqualityComparer.Instance)
             .All(cell => HasScopeAttribute(cell.Element));
 
@@ -395,7 +661,7 @@ public sealed class PdStructElemModelAdapter : GenericModelObject, IPDStructElem
             return identifiers.AsReadOnly();
         }
 
-        var availableHeaderIds = new HashSet<string>(StringComparer.Ordinal);
+        var headerIdCounts = new Dictionary<string, int>(StringComparer.Ordinal);
         var pending = new Stack<CosDictionary>();
         var children = GetChildDictionaries(table);
         for (var index = children.Count - 1; index >= 0; index--)
@@ -405,11 +671,11 @@ public sealed class PdStructElemModelAdapter : GenericModelObject, IPDStructElem
         {
             if (!visited.Add(current))
                 continue;
-            var type = ResolveStandardType(ReadName(current, "S"));
+            var type = ResolveStandardType(ReadName(current, "S"), current);
             if (type is "Table" or "TH")
             {
                 if (type == "TH" && ReadIdentifier(ReadValue(current, "ID")) is { } id)
-                    availableHeaderIds.Add(id);
+                    headerIdCounts[id] = headerIdCounts.GetValueOrDefault(id) + 1;
                 continue;
             }
 
@@ -428,7 +694,7 @@ public sealed class PdStructElemModelAdapter : GenericModelObject, IPDStructElem
                 continue;
             }
 
-            if (!availableHeaderIds.Contains(identifier))
+            if (!headerIdCounts.TryGetValue(identifier, out var count) || count != 1)
                 result.Add(identifier);
         }
 
@@ -441,7 +707,7 @@ public sealed class PdStructElemModelAdapter : GenericModelObject, IPDStructElem
         var current = ParentDictionary;
         while (current is not null && visited.Add(current))
         {
-            if (ResolveStandardType(ReadName(current, "S")) == "Table")
+            if (ResolveStandardType(ReadName(current, "S"), current) == "Table")
                 return current;
             current = ReadDictionary(current, "P");
         }
@@ -453,18 +719,21 @@ public sealed class PdStructElemModelAdapter : GenericModelObject, IPDStructElem
     {
         if (ReadAttribute(cell, "Headers") is not CosArray headers || headers.Values.Count == 0)
             return false;
-        var availableHeaderIds = new HashSet<string>(StringComparer.Ordinal);
+        var headerIdCounts = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var candidate in layout.Cells.SelectMany(row => row)
                      .Where(candidate => candidate is not null)
                      .Select(candidate => candidate!)
-                     .Where(candidate => ResolveStandardType(ReadName(candidate.Element, "S")) == "TH"))
+                     .DistinctBy(candidate => candidate.Element, ReferenceEqualityComparer.Instance)
+                     .Where(candidate => ResolveStandardType(ReadName(candidate.Element, "S"), candidate.Element) == "TH"))
         {
             if (ReadIdentifier(ReadValue(candidate.Element, "ID")) is { } id)
-                availableHeaderIds.Add(id);
+                headerIdCounts[id] = headerIdCounts.GetValueOrDefault(id) + 1;
         }
 
         return headers.Values.All(value =>
-            ReadIdentifier(value) is { } identifier && availableHeaderIds.Contains(identifier));
+            ReadIdentifier(value) is { } identifier &&
+            headerIdCounts.TryGetValue(identifier, out var count) &&
+            count == 1);
     }
 
     private bool HasAutomaticHeaderAssociation(TableCellPlacement cell, TableLayout layout)
@@ -482,7 +751,7 @@ public sealed class PdStructElemModelAdapter : GenericModelObject, IPDStructElem
                     continue;
                 if (HasScope(header.Element, row, column, "Column"))
                     return true;
-                if (ResolveStandardType(ReadName(header.Element, "S")) == "TH")
+                if (ResolveStandardType(ReadName(header.Element, "S"), header.Element) == "TH")
                     headerFound = true;
                 else if (headerFound)
                     break;
@@ -499,7 +768,7 @@ public sealed class PdStructElemModelAdapter : GenericModelObject, IPDStructElem
                     continue;
                 if (HasScope(header.Element, row, column, "Row"))
                     return true;
-                if (ResolveStandardType(ReadName(header.Element, "S")) == "TH")
+                if (ResolveStandardType(ReadName(header.Element, "S"), header.Element) == "TH")
                     headerFound = true;
                 else if (headerFound)
                     break;
@@ -511,7 +780,7 @@ public sealed class PdStructElemModelAdapter : GenericModelObject, IPDStructElem
 
     private bool HasScope(CosDictionary element, int row, int column, string expectedScope)
     {
-        if (ResolveStandardType(ReadName(element, "S")) != "TH")
+        if (ResolveStandardType(ReadName(element, "S"), element) != "TH")
             return false;
         var scope = ReadAttribute(element, "Scope") is CosName name ? name.Text : null;
         if (scope is null && SupportsAutomaticHeaderInference)
@@ -571,86 +840,111 @@ public sealed class PdStructElemModelAdapter : GenericModelObject, IPDStructElem
         return true;
     }
 
-    private TableLayout? GetTableLayout() => GetTableLayout(_element);
+    private TableLayout? GetTableLayout() => GetNonIntersectingTableLayout(_element);
+
+    private TableLayout? GetNonIntersectingTableLayout(CosDictionary table)
+    {
+        var layout = GetTableLayout(table);
+        return layout is {IntersectingCells.Count: > 0} ? null : layout;
+    }
 
     private TableLayout? GetTableLayout(CosDictionary table)
     {
-        var rows = GetTableRows(table);
-        if (rows.Count == 0)
+        var rowGroups = GetTableRowGroups(table);
+        var rows = rowGroups.SelectMany(group => group).ToArray();
+        if (rows.Length == 0)
             return null;
 
-        var columnLastRows = new List<int>();
         var columnRowCounts = new List<long>();
         var cells = rows.Select(_ => new List<TableCellPlacement?>()).ToList();
+        var intersectingCells = new HashSet<CosDictionary>(ReferenceEqualityComparer.Instance);
         int? firstRowColumnCount = null;
         long? numberOfRowWithWrongColumnSpan = null;
         long? wrongColumnSpan = null;
+        var groupColumnRowCounts = new List<List<long>>();
+        var globalRowIndex = 0;
 
-        for (var rowIndex = 0; rowIndex < rows.Count; rowIndex++)
+        foreach (var rowGroup in rowGroups)
         {
-            foreach (var cell in GetChildDictionaries(rows[rowIndex]).Where(child =>
-                         ResolveStandardType(ReadName(child, "S")) is "TH" or "TD"))
+            var columnLastRows = new List<int>();
+            var rowGroupColumnCounts = new List<long>();
+            groupColumnRowCounts.Add(rowGroupColumnCounts);
+            for (var rowIndex = 0; rowIndex < rowGroup.Count; rowIndex++, globalRowIndex++)
             {
-                if (!TryReadPositiveSpan(cell, "ColSpan", out var columnSpan) ||
-                    !TryReadPositiveSpan(cell, "RowSpan", out var rowSpan))
-                    return null;
-
-                var columnIndex = 0;
-                while (true)
+                foreach (var cell in GetChildDictionaries(rowGroup[rowIndex]).Where(child =>
+                             ResolveStandardType(ReadName(child, "S"), child) is "TH" or "TD"))
                 {
+                    if (!TryReadPositiveSpan(cell, "ColSpan", out var columnSpan) ||
+                        !TryReadPositiveSpan(cell, "RowSpan", out var rowSpan))
+                        return null;
+
+                    var columnIndex = 0;
+                    while (columnIndex < columnLastRows.Count &&
+                           columnLastRows[columnIndex] >= rowIndex)
+                        columnIndex++;
                     if (columnIndex + columnSpan > MaximumTableColumns)
                         return null;
                     while (columnLastRows.Count < columnIndex + columnSpan)
                     {
                         columnLastRows.Add(-1);
-                        columnRowCounts.Add(0);
+                        rowGroupColumnCounts.Add(0);
+                        if (columnRowCounts.Count < columnLastRows.Count)
+                            columnRowCounts.Add(0);
                     }
 
-                    var overlapsRowSpan = Enumerable.Range(columnIndex, columnSpan)
-                        .Any(index => columnLastRows[index] >= rowIndex);
-                    if (!overlapsRowSpan)
-                        break;
-                    columnIndex++;
-                }
-
-                var lastRow = rowIndex + rowSpan - 1;
-                var placement = new TableCellPlacement(cell, rowIndex, columnIndex, rowSpan, columnSpan);
-                for (var coveredRow = rowIndex; coveredRow < rowIndex + rowSpan && coveredRow < cells.Count; coveredRow++)
-                {
-                    while (cells[coveredRow].Count < columnIndex + columnSpan)
-                        cells[coveredRow].Add(null);
-                    for (var coveredColumn = columnIndex; coveredColumn < columnIndex + columnSpan; coveredColumn++)
+                    var lastRow = rowIndex + rowSpan - 1;
+                    var placement = new TableCellPlacement(
+                        cell, globalRowIndex, columnIndex, rowSpan, columnSpan);
+                    for (var coveredRow = rowIndex;
+                         coveredRow < rowIndex + rowSpan && coveredRow < rowGroup.Count;
+                         coveredRow++)
                     {
-                        if (cells[coveredRow][coveredColumn] is not null)
-                            return null;
-                        cells[coveredRow][coveredColumn] = placement;
+                        var globalCoveredRow = globalRowIndex + coveredRow - rowIndex;
+                        while (cells[globalCoveredRow].Count < columnIndex + columnSpan)
+                            cells[globalCoveredRow].Add(null);
+                        for (var coveredColumn = columnIndex;
+                             coveredColumn < columnIndex + columnSpan;
+                             coveredColumn++)
+                        {
+                            if (cells[globalCoveredRow][coveredColumn] is { } existingCell)
+                            {
+                                intersectingCells.Add(cell);
+                                intersectingCells.Add(existingCell.Element);
+                                continue;
+                            }
+
+                            cells[globalCoveredRow][coveredColumn] = placement;
+                        }
+                    }
+
+                    for (var index = columnIndex; index < columnIndex + columnSpan; index++)
+                    {
+                        columnLastRows[index] = Math.Max(columnLastRows[index], lastRow);
+                        if (!intersectingCells.Contains(cell))
+                        {
+                            rowGroupColumnCounts[index] += rowSpan;
+                            columnRowCounts[index] += rowSpan;
+                        }
                     }
                 }
 
-                for (var index = columnIndex; index < columnIndex + columnSpan; index++)
+                var rowColumnCount = columnLastRows.FindLastIndex(lastRow => lastRow >= rowIndex) + 1;
+                if (firstRowColumnCount is null)
+                    firstRowColumnCount = rowColumnCount;
+                else if (rowColumnCount != firstRowColumnCount &&
+                         numberOfRowWithWrongColumnSpan is null)
                 {
-                    columnLastRows[index] = lastRow;
-                    columnRowCounts[index] += rowSpan;
+                    numberOfRowWithWrongColumnSpan = globalRowIndex;
+                    wrongColumnSpan = rowColumnCount;
                 }
-            }
-
-            var rowColumnCount = columnLastRows.FindLastIndex(lastRow => lastRow >= rowIndex) + 1;
-            if (firstRowColumnCount is null)
-                firstRowColumnCount = rowColumnCount;
-            else if (rowColumnCount != firstRowColumnCount &&
-                     numberOfRowWithWrongColumnSpan is null)
-            {
-                numberOfRowWithWrongColumnSpan = rowIndex;
-                wrongColumnSpan = rowColumnCount;
             }
         }
 
-        var firstColumnRowCount = columnRowCounts.Count > 0 ? columnRowCounts[0] : 0;
-        var numberOfColumnWithWrongRowSpan = columnRowCounts
-            .Select((rowCount, index) => (rowCount, index))
-            .Where(item => item.rowCount != firstColumnRowCount)
-            .Select(item => (long?) item.index)
-            .FirstOrDefault();
+        var numberOfColumnWithWrongRowSpan =
+            FindColumnWithWrongRowSpan(columnRowCounts, columnRowCounts.Count);
+        foreach (var rowGroupCounts in groupColumnRowCounts)
+            numberOfColumnWithWrongRowSpan ??=
+                FindColumnWithWrongRowSpan(rowGroupCounts, columnRowCounts.Count);
 
         return new TableLayout(
             rows,
@@ -658,23 +952,74 @@ public sealed class PdStructElemModelAdapter : GenericModelObject, IPDStructElem
             firstRowColumnCount,
             numberOfRowWithWrongColumnSpan,
             numberOfColumnWithWrongRowSpan,
-            wrongColumnSpan);
+            wrongColumnSpan,
+            intersectingCells);
     }
 
-    private IReadOnlyList<CosDictionary> GetTableRows(CosDictionary table)
+    private static long? FindColumnWithWrongRowSpan(IReadOnlyList<long> rowCounts, int columnCount)
+    {
+        if (columnCount < 2)
+            return null;
+
+        var firstColumnRowCount = rowCounts.Count > 0 ? rowCounts[0] : 0;
+        for (var column = 1; column < columnCount; column++)
+            if ((column < rowCounts.Count ? rowCounts[column] : 0) != firstColumnRowCount)
+                return column;
+
+        return null;
+    }
+
+    private IReadOnlyList<IReadOnlyList<CosDictionary>> GetTableRowGroups(CosDictionary table)
+    {
+        var rowGroups = new List<IReadOnlyList<CosDictionary>>();
+        var directRows = new List<CosDictionary>();
+        foreach (var child in GetChildDictionaries(table))
+        {
+            var type = ResolveStandardType(ReadName(child, "S"), child);
+            if (type == "TR")
+            {
+                directRows.Add(child);
+                continue;
+            }
+
+            if (type is "THead" or "TBody" or "TFoot")
+            {
+                AddDirectRows();
+                var rows = GetRowsWithinGroup(child);
+                if (rows.Count > 0)
+                    rowGroups.Add(rows);
+                continue;
+            }
+
+            directRows.AddRange(GetRowsWithinGroup(child));
+        }
+
+        AddDirectRows();
+        return rowGroups.AsReadOnly();
+
+        void AddDirectRows()
+        {
+            if (directRows.Count == 0)
+                return;
+            rowGroups.Add(directRows.AsReadOnly());
+            directRows = [];
+        }
+    }
+
+    private IReadOnlyList<CosDictionary> GetRowsWithinGroup(CosDictionary group)
     {
         var rows = new List<CosDictionary>();
         var pending = new Stack<CosDictionary>();
-        var children = GetChildDictionaries(table);
+        var children = GetChildDictionaries(group);
         for (var index = children.Count - 1; index >= 0; index--)
             pending.Push(children[index]);
-        var visited = new HashSet<CosDictionary>(ReferenceEqualityComparer.Instance) {table};
+        var visited = new HashSet<CosDictionary>(ReferenceEqualityComparer.Instance) {group};
 
         while (pending.TryPop(out var current))
         {
             if (!visited.Add(current))
                 continue;
-            var type = ResolveStandardType(ReadName(current, "S"));
+            var type = ResolveStandardType(ReadName(current, "S"), current);
             if (type == "TR")
             {
                 rows.Add(current);
@@ -752,6 +1097,53 @@ public sealed class PdStructElemModelAdapter : GenericModelObject, IPDStructElem
                directAttributes.TryGetValue(name, out var directValue)
             ? _reader.ResolveReference(directValue)
             : null;
+    }
+
+    private bool TryGetStructureChildren(out IReadOnlyList<CosValue> children)
+    {
+        children = [];
+        if (!_element.TryGetValue("K", out var value))
+            return true;
+
+        switch (_reader.ResolveReference(value))
+        {
+            case CosArray array:
+                children = array.Values;
+                return true;
+            case CosDictionary dictionary:
+            case CosInteger:
+                children = [_reader.ResolveReference(value)!];
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private bool TryReadWidgetObjectReference(
+        CosValue child,
+        out bool isObjectReference,
+        out bool isWidget)
+    {
+        isObjectReference = false;
+        isWidget = false;
+        var resolved = _reader.ResolveReference(child);
+        if (resolved is CosInteger)
+            return true;
+        if (resolved is not CosDictionary dictionary)
+            return false;
+
+        var type = ReadName(dictionary, "Type");
+        var hasObject = dictionary.TryGetValue("Obj", out var objectValue);
+        if (type != "OBJR" && !hasObject)
+            return type == "MCR" || dictionary.TryGetValue("MCID", out _) ||
+                   ReadName(dictionary, "S") is not null;
+        if (!hasObject || _reader.ResolveDictionary(objectValue) is not { } annotation ||
+            ReadName(annotation, "Subtype") is not { } subtype)
+            return false;
+
+        isObjectReference = true;
+        isWidget = subtype == "Widget";
+        return true;
     }
 
     private IReadOnlyList<CosDictionary> GetDescendants()
@@ -867,10 +1259,22 @@ public sealed class PdStructElemModelAdapter : GenericModelObject, IPDStructElem
         return result.AsReadOnly();
     }
 
-    private string? ResolveStandardType(string? type)
+    private string? ResolveStandardType(string? type, CosDictionary? element = null)
     {
         if (type is null)
             return null;
+        element ??= _element;
+        if (element.TryGetValue("NS", out var namespaceValue))
+        {
+            var namespaceDictionary = _reader.ResolveDictionary(namespaceValue);
+            return namespaceDictionary is null
+                ? null
+                : ResolveNamespaceStandardType(
+                    type,
+                    namespaceDictionary,
+                    new Dictionary<CosDictionary, HashSet<string>>(ReferenceEqualityComparer.Instance));
+        }
+
         var visited = new HashSet<string>(StringComparer.Ordinal);
         var current = type;
         while (current is not null && visited.Add(current))
@@ -883,6 +1287,109 @@ public sealed class PdStructElemModelAdapter : GenericModelObject, IPDStructElem
         }
 
         return current is not null && IsStandardStructureType(current) ? current : null;
+    }
+
+    private string? ResolveNamespaceStandardType(
+        string type,
+        CosDictionary namespaceDictionary,
+        IDictionary<CosDictionary, HashSet<string>> visited)
+    {
+        if (!visited.TryGetValue(namespaceDictionary, out var types))
+        {
+            types = new HashSet<string>(StringComparer.Ordinal);
+            visited.Add(namespaceDictionary, types);
+        }
+
+        if (!types.Add(type))
+            return null;
+
+        if (namespaceDictionary.TryGetValue("RoleMapNS", out var roleMapValue))
+        {
+            if (_reader.ResolveDictionary(roleMapValue) is not { } roleMap)
+                return null;
+            if (roleMap.TryGetValue(type, out var mappedValue))
+            {
+                var mapped = _reader.ResolveReference(mappedValue);
+                if (mapped is CosName mappedType)
+                    return IsStandardStructureType(mappedType.Text) ? mappedType.Text : null;
+                if (mapped is not CosArray {Values.Count: 2} mapping ||
+                    _reader.ResolveReference(mapping.Values[0]) is not CosName namespaceType ||
+                    _reader.ResolveDictionary(mapping.Values[1]) is not { } targetNamespace)
+                    return null;
+                return ResolveNamespaceStandardType(namespaceType.Text, targetNamespace, visited);
+            }
+        }
+
+        return IsStandardStructureType(type) ? type : null;
+    }
+
+    private bool IsMappedToStandardNamespace(
+        string type,
+        CosDictionary namespaceDictionary,
+        IDictionary<CosDictionary, HashSet<string>> visited)
+    {
+        if (!visited.TryGetValue(namespaceDictionary, out var types))
+        {
+            types = new HashSet<string>(StringComparer.Ordinal);
+            visited.Add(namespaceDictionary, types);
+        }
+
+        if (!types.Add(type))
+            return false;
+
+        if (namespaceDictionary.TryGetValue("RoleMapNS", out var roleMapValue))
+        {
+            if (_reader.ResolveDictionary(roleMapValue) is not { } roleMap)
+                throw new NotSupportedException("The namespace role map cannot be resolved.");
+            if (roleMap.TryGetValue(type, out var mappedValue))
+            {
+                var mapped = _reader.ResolveReference(mappedValue);
+                if (mapped is CosName mappedType)
+                    return IsStandardStructureType(mappedType.Text);
+                if (mapped is not CosArray {Values.Count: 2} mapping ||
+                    _reader.ResolveReference(mapping.Values[0]) is not CosName namespaceType ||
+                    _reader.ResolveDictionary(mapping.Values[1]) is not { } targetNamespace)
+                    throw new NotSupportedException("A namespace role mapping is malformed or unresolved.");
+                return IsMappedToStandardNamespace(namespaceType.Text, targetNamespace, visited);
+            }
+        }
+
+        var namespaceUri = ReadRequiredNamespaceUri(namespaceDictionary);
+        return (namespaceUri is "http://iso.org/pdf/ssn" or "http://iso.org/pdf2/ssn") &&
+               IsStandardStructureType(type) ||
+               namespaceUri == "http://www.w3.org/1998/Math/MathML";
+    }
+
+    private bool? HasNamespaceRoleMapCycle(string type, CosDictionary namespaceDictionary)
+    {
+        var visited = new Dictionary<CosDictionary, HashSet<string>>(ReferenceEqualityComparer.Instance);
+        while (true)
+        {
+            if (!visited.TryGetValue(namespaceDictionary, out var types))
+            {
+                types = new HashSet<string>(StringComparer.Ordinal);
+                visited.Add(namespaceDictionary, types);
+            }
+
+            if (!types.Add(type))
+                return true;
+            if (!namespaceDictionary.TryGetValue("RoleMapNS", out var roleMapValue))
+                return false;
+            if (_reader.ResolveDictionary(roleMapValue) is not { } roleMap)
+                return null;
+            if (!roleMap.TryGetValue(type, out var mappedValue))
+                return false;
+
+            var mapped = _reader.ResolveReference(mappedValue);
+            if (mapped is CosName)
+                return false;
+            if (mapped is not CosArray {Values.Count: 2} mapping ||
+                _reader.ResolveReference(mapping.Values[0]) is not CosName namespaceType ||
+                _reader.ResolveDictionary(mapping.Values[1]) is not { } targetNamespace)
+                return null;
+            type = namespaceType.Text;
+            namespaceDictionary = targetNamespace;
+        }
     }
 
     private bool TryResolveRoleMap(string type, out string? next)
@@ -907,7 +1414,7 @@ public sealed class PdStructElemModelAdapter : GenericModelObject, IPDStructElem
             "LI" or "Lbl" or "LBody" or "Table" or "TR" or "TH" or "TD" or "THead" or
             "TBody" or "TFoot" or "Span" or "Quote" or "Note" or "Reference" or "BibEntry" or
             "Code" or "Link" or "Annot" or "Ruby" or "RB" or "RT" or "RP" or "Warichu" or
-            "WP" or "WT" or "Form" or "Formula" or "Figure";
+            "WP" or "WT" or "Form" or "Formula" or "Figure" or "Artifact";
 
     private const int MaximumTableColumns = 10_000;
 
@@ -917,7 +1424,8 @@ public sealed class PdStructElemModelAdapter : GenericModelObject, IPDStructElem
         long? ColumnSpan,
         long? NumberOfRowWithWrongColumnSpan,
         long? NumberOfColumnWithWrongRowSpan,
-        long? WrongColumnSpan);
+        long? WrongColumnSpan,
+        IReadOnlySet<CosDictionary> IntersectingCells);
 
     private sealed record TableCellPlacement(
         CosDictionary Element,
@@ -957,6 +1465,14 @@ public sealed class PdStructElemModelAdapter : GenericModelObject, IPDStructElem
         return _reader.ResolveReference(namespaceUriValue) is CosString text
             ? text.Text
             : null;
+    }
+
+    private string ReadRequiredNamespaceUri(CosDictionary namespaceDictionary)
+    {
+        if (!namespaceDictionary.TryGetValue("NS", out var namespaceUriValue) ||
+            _reader.ResolveReference(namespaceUriValue) is not CosString text)
+            throw new NotSupportedException("A structure namespace URI is missing or malformed.");
+        return text.Text;
     }
 
     private CosDictionary? ReadDictionary(CosDictionary dictionary, string name) =>

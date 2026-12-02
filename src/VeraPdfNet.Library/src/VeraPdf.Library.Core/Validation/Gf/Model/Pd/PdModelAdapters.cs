@@ -386,7 +386,9 @@ public sealed class PdPageModelAdapter : GenericModelObject, IPDPage
                 .Select(stream => (IModelObject) new PdContentStreamModelAdapter(
                     stream,
                     GetNamedPropertyResources(),
-                    _document.Reader))
+                    _document.Reader,
+                    _document,
+                    _page.GetResources(_document)?.Dictionary))
                 .ToArray(),
             _ => base.GetLinkedObjects(linkName)
         };
@@ -495,7 +497,11 @@ public sealed class PdResourcesModelAdapter : GenericModelObject, IPDResources
                     entry.Stream is not null,
                     resources: _resources)
                 : subtype == "Form"
-                    ? new PdXFormModelAdapter(entry.Dictionary, entry.Stream, _document)
+                    ? new PdXFormModelAdapter(
+                        entry.Dictionary,
+                        entry.Stream,
+                        _document,
+                        _resources.Dictionary)
                     : new PdXObjectModelAdapter(entry.Dictionary));
         }
 
@@ -1529,6 +1535,8 @@ public sealed class PdXFormModelAdapter : GenericModelObject, IPDXForm
     private readonly CosDictionary _form;
     private readonly CosStream? _formStream;
     private readonly PdfDocument? _document;
+    private readonly CosDictionary? _inheritedResources;
+    private readonly bool _unresolvedAppearance;
 
     public PdXFormModelAdapter(CosDictionary form) : base("PDXForm")
     {
@@ -1542,37 +1550,138 @@ public sealed class PdXFormModelAdapter : GenericModelObject, IPDXForm
         _document = document;
     }
 
-    public string? GetSubtype2() =>
-        _form.TryGetValue("Subtype2", out var value) &&
-        value is CosName name
+    internal PdXFormModelAdapter(
+        CosDictionary form,
+        CosStream? formStream,
+        PdfDocument document,
+        CosDictionary? inheritedResources,
+        bool unresolvedAppearance = false)
+        : this(form, formStream, document)
+    {
+        _inheritedResources = inheritedResources;
+        _unresolvedAppearance = unresolvedAppearance;
+    }
+
+    internal CosDictionary Dictionary => _form;
+    internal CosStream? Stream => _formStream;
+    internal CosDictionary? InheritedResources => _inheritedResources;
+    internal bool IsUnresolvedAppearance => _unresolvedAppearance;
+
+    public string? GetSubtype2()
+    {
+        EnsureAppearanceResolved();
+        return _form.TryGetValue("Subtype2", out var value) &&
+               value is CosName name
             ? name.Text
             : null;
+    }
 
-    public bool? GetcontainsPS() => _form.TryGetValue("PS", out _);
-    public bool? GetcontainsRef() => _form.TryGetValue("Ref", out _);
+    public bool? GetcontainsPS()
+    {
+        EnsureAppearanceResolved();
+        return _form.TryGetValue("PS", out _);
+    }
+    public bool? GetcontainsRef()
+    {
+        EnsureAppearanceResolved();
+        return _form.TryGetValue("Ref", out _);
+    }
 
-    public bool? GetisUniqueSemanticParent() =>
-        _formStream is not null && _document is not null
-            ? PdfFormXObjectSemantics.HasUniqueSemanticParent(_form, _formStream, _document)
+    public bool? GetisUniqueSemanticParent()
+    {
+        EnsureAppearanceResolved();
+        return _formStream is not null && _document is not null
+            ? PdfFormXObjectSemantics.HasUniqueSemanticParent(
+                _form,
+                _formStream,
+                _document,
+                _inheritedResources)
             : null;
+    }
 
-    public bool? GethasConsistentParentTreeMcids() =>
-        _formStream is not null && _document is not null
-            ? PdfPageStructureConsistency.HasConsistentParentTreeMcids(_formStream, _document)
+    public bool? GethasConsistentParentTreeMcids()
+    {
+        EnsureAppearanceResolved();
+        return _formStream is not null && _document is not null
+            ? PdfPageStructureConsistency.HasConsistentParentTreeMcids(
+                _formStream,
+                _document,
+                _inheritedResources)
             : null;
+    }
 
-    public bool? GetisInherited() => null;
+    public bool? GetisInherited()
+    {
+        EnsureAppearanceResolved();
+        return null;
+    }
 
-    public string? GetSubtype() =>
-        _form.TryGetValue("Subtype", out var value) &&
-        value is CosName name
+    public string? GetSubtype()
+    {
+        EnsureAppearanceResolved();
+        return _form.TryGetValue("Subtype", out var value) &&
+               value is CosName name
             ? name.Text
             : "Form";
+    }
 
-    public bool? GetcontainsOPI() => _form.TryGetValue("OPI", out _);
-    public bool? GetcontainsSMask() => _form.TryGetValue("SMask", out _);
-    public string? Getentries() => string.Join("&", _form.Entries.Keys);
-    public string? GetobjectKey() => null;
+    public bool? GetcontainsOPI()
+    {
+        EnsureAppearanceResolved();
+        return _form.TryGetValue("OPI", out _);
+    }
+
+    public bool? GetcontainsSMask()
+    {
+        EnsureAppearanceResolved();
+        return _form.TryGetValue("SMask", out _);
+    }
+
+    public string? Getentries()
+    {
+        EnsureAppearanceResolved();
+        return string.Join("&", _form.Entries.Keys);
+    }
+
+    public string? GetobjectKey()
+    {
+        EnsureAppearanceResolved();
+        return null;
+    }
+
+    public override IReadOnlyList<IModelObject> GetLinkedObjects(string linkName)
+    {
+        if (linkName != "contentStream" ||
+            _formStream is null ||
+            _document is null)
+            return base.GetLinkedObjects(linkName);
+
+        var resources = GetResourcesDictionary();
+        var namedPropertyResources = resources is not null &&
+                                     resources.TryGetValue("Properties", out var propertiesValue)
+            ? _document.Reader.ResolveDictionary(propertiesValue)
+            : null;
+        return
+        [
+            new PdContentStreamModelAdapter(
+                new PdfContentStream(_formStream),
+                namedPropertyResources,
+                _document.Reader,
+                _document,
+                resources)
+        ];
+    }
+
+    internal CosDictionary? GetResourcesDictionary() =>
+        _form.TryGetValue("Resources", out var resourcesValue)
+            ? _document?.Reader.ResolveDictionary(resourcesValue)
+            : _inheritedResources;
+
+    private void EnsureAppearanceResolved()
+    {
+        if (_unresolvedAppearance)
+            throw new NotSupportedException("An annotation appearance stream is malformed or unresolved.");
+    }
 }
 
 public sealed class PdContentStreamModelAdapter : GenericModelObject, IPDContentStream
@@ -1580,15 +1689,21 @@ public sealed class PdContentStreamModelAdapter : GenericModelObject, IPDContent
     private readonly PdfContentStream _stream;
     private readonly CosDictionary? _namedPropertyResources;
     private readonly PdfDocumentReader? _reader;
+    private readonly PdfDocument? _document;
+    private readonly CosDictionary? _resources;
 
     public PdContentStreamModelAdapter(
         PdfContentStream stream,
         CosDictionary? namedPropertyResources = null,
-        PdfDocumentReader? reader = null) : base("PDContentStream")
+        PdfDocumentReader? reader = null,
+        PdfDocument? document = null,
+        CosDictionary? resources = null) : base("PDContentStream")
     {
         _stream = stream;
         _namedPropertyResources = namedPropertyResources;
         _reader = reader;
+        _document = document;
+        _resources = resources;
     }
 
     public static IPDContentStream FromParserValue(
@@ -1610,6 +1725,8 @@ public sealed class PdContentStreamModelAdapter : GenericModelObject, IPDContent
             "inlineImages" => _stream.GetInlineImages()
                 .Select(image => (IModelObject) new PdInlineImageModelAdapter(image))
                 .ToArray(),
+            "resources" when _document is not null && _resources is not null =>
+                [new PdResourcesModelAdapter(new PdfResources(_resources), _document)],
             _ => base.GetLinkedObjects(linkName)
         };
 
@@ -2121,6 +2238,7 @@ public class PdAnnotModelAdapter : GenericModelObject, IPDAnnot
     protected readonly PdfDocument? Document;
     private readonly CosDictionary? _structureParent;
     private readonly PdfPage? _page;
+    protected CosDictionary? StructureParent => _structureParent;
 
     protected PdAnnotModelAdapter(
         PdfAnnotation annotation,
@@ -2251,9 +2369,13 @@ public class PdAnnotModelAdapter : GenericModelObject, IPDAnnot
         ? null
         : PdfStructureAssociations.GetAlternateText(_structureParent, Document);
 
-    public bool? GethasMatchingObjectReference() => Document is null
-        ? null
-        : PdfStructureAssociations.HasMatchingObjectReference(Annotation, _structureParent, Document);
+    public bool? GethasMatchingObjectReference()
+    {
+        if (Document is null)
+            return null;
+        return PdfStructureAssociations.HasMatchingObjectReference(Annotation, _structureParent, Document) ??
+               throw new NotSupportedException("Annotation structure association evidence is incomplete.");
+    }
 
     public bool? GetisOutsideCropBox()
     {
@@ -2273,7 +2395,16 @@ public class PdAnnotModelAdapter : GenericModelObject, IPDAnnot
         return right <= cropLeft || left >= cropRight || top <= cropBottom || bottom >= cropTop;
     }
 
-    public bool? GetisArtifact() => null;
+    public bool? GetisArtifact()
+    {
+        if (Document is null)
+            return null;
+        if (!Annotation.Dictionary.TryGetValue("StructParent", out _))
+            return false;
+        if (Annotation.GetInteger("StructParent") is null || _structureParent is null)
+            return null;
+        return PdfStructureAssociations.IsContainedInArtifact(_structureParent, Document);
+    }
 
     private double[]? ReadRect()
     {
@@ -2314,8 +2445,93 @@ public class PdAnnotModelAdapter : GenericModelObject, IPDAnnot
                     Document.Reader.ResolveDictionary(additionalActionsValue) is { } additionalActions
                 ? [new PdAdditionalActionsModelAdapter(additionalActions, Document.Reader, null)]
                 : Array.Empty<IModelObject>(),
+            "appearance" => GetAppearanceForms(),
             _ => base.GetLinkedObjects(linkName)
         };
+
+    private IReadOnlyList<IModelObject> GetAppearanceForms()
+    {
+        if (Document is null || !Annotation.Dictionary.TryGetValue("AP", out var appearanceValue))
+            return Array.Empty<IModelObject>();
+
+        var inheritedResources = _page?.GetResources(Document)?.Dictionary;
+        var result = new List<IModelObject>();
+        CosDictionary? appearances;
+        try
+        {
+            appearances = Document.Reader.ResolveDictionary(appearanceValue);
+        }
+        catch (Exception exception) when (
+            exception is IOException or ArgumentException or FormatException)
+        {
+            return [CreateUnresolvedAppearance()];
+        }
+
+        if (appearances is null)
+            return [CreateUnresolvedAppearance()];
+
+        foreach (var key in new[] {"N", "D", "R"})
+        {
+            if (!appearances.TryGetValue(key, out var value))
+                continue;
+
+            try
+            {
+                var resolved = Document.Reader.ResolveReference(value);
+                if (resolved is CosStream stream)
+                {
+                    AddForm(stream);
+                    continue;
+                }
+
+                if (resolved is CosDictionary states)
+                {
+                    foreach (var stateValue in states.Entries.Values)
+                    {
+                        if (Document.Reader.ResolveReference(stateValue) is CosStream stateStream)
+                            AddForm(stateStream);
+                        else
+                            result.Add(CreateUnresolvedAppearance());
+                    }
+
+                    continue;
+                }
+
+                result.Add(CreateUnresolvedAppearance());
+            }
+            catch (Exception exception) when (
+                exception is IOException or ArgumentException or FormatException)
+            {
+                result.Add(CreateUnresolvedAppearance());
+            }
+        }
+
+        return result.AsReadOnly();
+
+        void AddForm(CosStream stream)
+        {
+            if (stream.Dictionary.TryGetValue("Subtype", out var subtypeValue) &&
+                Document.Reader.ResolveReference(subtypeValue) is CosName {Text: "Form"})
+            {
+                result.Add(new PdXFormModelAdapter(
+                    stream.Dictionary,
+                    stream,
+                    Document,
+                    inheritedResources));
+                return;
+            }
+
+            result.Add(CreateUnresolvedAppearance());
+        }
+
+        PdXFormModelAdapter CreateUnresolvedAppearance() =>
+            new(
+                Annotation.Dictionary,
+                null,
+                Document,
+                inheritedResources,
+                unresolvedAppearance: true);
+    }
 }
 
 public class PdActionModelAdapter : GenericModelObject, IPDAction
@@ -2336,6 +2552,7 @@ public class PdActionModelAdapter : GenericModelObject, IPDAction
     }
 
     internal CosDictionary Dictionary => _action;
+    protected PdfDocumentReader Reader => _reader;
 
     public static PdActionModelAdapter FromParserValue(
         CosDictionary action,
@@ -2399,7 +2616,19 @@ internal sealed class PdGoToActionModelAdapter : PdActionModelAdapter, IPDGoToAc
         HashSet<CosDictionary> ancestors)
         : base(action, reader, "PDGoToAction", ancestors) { }
 
-    public bool? GetcontainsStructDestination() => null;
+    public bool? GetcontainsStructDestination()
+    {
+        var destination = Dictionary.TryGetValue("SD", out var structureDestination)
+            ? structureDestination
+            : Dictionary.TryGetValue("D", out var regularDestination)
+                ? regularDestination
+                : null;
+        if (destination is null)
+            return null;
+
+        var resolved = Reader.ResolveReference(destination) ?? destination;
+        return new PdDestinationModelAdapter(resolved, Reader).GetisStructDestination();
+    }
 }
 
 internal sealed class PdNamedActionModelAdapter : PdActionModelAdapter, IPDNamedAction
@@ -2479,11 +2708,16 @@ public sealed class PdFileAttachmentAnnotModelAdapter : PdMarkupAnnotModelAdapte
         var fileSpecification = Document is null
             ? value as CosDictionary
             : Document.Reader.ResolveDictionary(value);
-        return fileSpecification?.TryGetValue("AFRelationship", out var relationship) == true
-            ? (Document is null ? relationship : Document.Reader.ResolveReference(relationship)) is CosName name
-                ? name.Text
-                : null
-            : null;
+        if (fileSpecification is null)
+            throw new NotSupportedException("The file attachment annotation's file specification cannot be resolved.");
+        if (!fileSpecification.TryGetValue("AFRelationship", out var relationship))
+            return null;
+        var resolvedRelationship = Document is null
+            ? relationship
+            : Document.Reader.ResolveReference(relationship);
+        return resolvedRelationship is CosName name
+            ? name.Text
+            : throw new NotSupportedException("The file specification's AFRelationship is not a name.");
     }
 }
 
@@ -2550,6 +2784,8 @@ public sealed class PdWidgetAnnotModelAdapter : PdAnnotModelAdapter, IPDWidgetAn
 public sealed class PdLinkAnnotModelAdapter : PdAnnotModelAdapter, IPDLinkAnnot
 {
     private readonly PdfDocument? _document;
+    private bool _searchedForDifferentTarget;
+    private PdfAnnotation? _differentTargetAnnotation;
 
     public PdLinkAnnotModelAdapter(PdfAnnotation annotation, PdfDocument? document)
         : base(annotation, document, "PDLinkAnnot")
@@ -2557,9 +2793,22 @@ public sealed class PdLinkAnnotModelAdapter : PdAnnotModelAdapter, IPDLinkAnnot
         _document = document;
     }
 
-    public string? GetstructDestinationKey() => null;
-    public string? GetdifferentTargetAnnotObjectKey() => null;
-    public string? GetdifferentTargetAnnotDestinationKey() => null;
+    public string? GetstructDestinationKey() =>
+        _document is null ? null : GetDestinationTargetKey(Annotation);
+
+    public string? GetdifferentTargetAnnotObjectKey()
+    {
+        var differentTarget = FindDifferentTargetAnnotation();
+        if (differentTarget is null || _document is null)
+            return null;
+        return PdfStructureAssociations.GetObjectKey(differentTarget.Dictionary, _document.Reader) ??
+               throw new NotSupportedException("A link annotation target has no indirect object key.");
+    }
+
+    public string? GetdifferentTargetAnnotDestinationKey() =>
+        FindDifferentTargetAnnotation() is { } differentTarget
+            ? GetDestinationTargetKey(differentTarget)
+            : null;
 
     public override IReadOnlyList<IModelObject> GetLinkedObjects(string linkName) =>
         linkName == "Dest"
@@ -2570,20 +2819,87 @@ public sealed class PdLinkAnnotModelAdapter : PdAnnotModelAdapter, IPDLinkAnnot
     {
         if (_document is null)
             return Array.Empty<IModelObject>();
-        if (!Annotation.Dictionary.TryGetValue("Dest", out var destination))
+
+        var destination = GetDestinationValue(Annotation);
+        return destination is null
+            ? Array.Empty<IModelObject>()
+            : [new PdDestinationModelAdapter(destination, _document.Reader)];
+    }
+
+    private string? GetDestinationTargetKey(PdfAnnotation annotation)
+    {
+        var destination = GetDestinationValue(annotation);
+        if (destination is null)
+            return null;
+        if (destination is not CosArray {Values.Count: > 0} array ||
+            _document is null ||
+            _document.Reader.ResolveDictionary(array.Values[0]) is not { } target)
+            throw new NotSupportedException("A link destination target could not be resolved.");
+
+        var objectKey = array.Values[0] is CosIndirectReference targetReference
+            ? $"{targetReference.ObjectNumber} {targetReference.Generation} R"
+            : PdfStructureAssociations.GetObjectKey(target, _document.Reader);
+        if (objectKey is null)
+            throw new NotSupportedException("A link destination target could not be resolved.");
+        return objectKey;
+    }
+
+    private CosValue? GetDestinationValue(PdfAnnotation annotation)
+    {
+        if (_document is null)
+            return null;
+        if (annotation.Dictionary.TryGetValue("Dest", out var destination))
+            return _document.Reader.ResolveReference(destination) ?? destination;
+        if (!annotation.Dictionary.TryGetValue("A", out var actionValue) ||
+            _document.Reader.ResolveDictionary(actionValue) is not { } action ||
+            ReadActionName(action, "S") != "GoTo")
+            return null;
+
+        if (action.TryGetValue("SD", out destination))
+            return _document.Reader.ResolveReference(destination) ?? destination;
+        if (!action.TryGetValue("D", out destination))
+            return null;
+        return _document.Reader.ResolveReference(destination) ?? destination;
+    }
+
+    private PdfAnnotation? FindDifferentTargetAnnotation()
+    {
+        if (_searchedForDifferentTarget)
+            return _differentTargetAnnotation;
+        _searchedForDifferentTarget = true;
+
+        if (_document is null ||
+            StructureParent is null ||
+            GetDestinationTargetKey(Annotation) is not { } currentTarget)
+            return null;
+
+        foreach (var page in _document.Pages)
+        foreach (var candidate in page.GetAnnotations(_document))
         {
-            if (!Annotation.Dictionary.TryGetValue("A", out var actionValue))
-                return Array.Empty<IModelObject>();
-            var action = _document.Reader.ResolveDictionary(actionValue);
-            if (action is null || !action.TryGetValue("D", out destination))
-                return Array.Empty<IModelObject>();
+            if (ReferenceEquals(candidate.Dictionary, Annotation.Dictionary) ||
+                candidate.GetName("Subtype") != "Link" ||
+                !ReferenceEquals(
+                    PdfStructureAssociations.GetParentElement(candidate, _document),
+                    StructureParent))
+                continue;
+
+            var candidateTarget = GetDestinationTargetKey(candidate);
+            if (candidateTarget is not null &&
+                !string.Equals(currentTarget, candidateTarget, StringComparison.Ordinal))
+            {
+                _differentTargetAnnotation = candidate;
+                return _differentTargetAnnotation;
+            }
         }
 
-        var resolved = _document.Reader.ResolveReference(destination);
-        return resolved is null
-            ? Array.Empty<IModelObject>()
-            : [new PdDestinationModelAdapter(resolved)];
+        return _differentTargetAnnotation;
     }
+
+    private string? ReadActionName(CosDictionary action, string key) =>
+        action.TryGetValue(key, out var value) &&
+        _document!.Reader.ResolveReference(value) is CosName name
+            ? name.Text
+            : null;
 }
 
 public sealed class Pd3DAnnotModelAdapter : PdAnnotModelAdapter, IPD3DAnnot
@@ -2650,19 +2966,40 @@ public sealed class PdWatermarkAnnotModelAdapter : PdAnnotModelAdapter, IPDWater
 public sealed class PdDestinationModelAdapter : GenericModelObject, IPDDestination
 {
     private readonly CosValue _destination;
+    private readonly PdfDocumentReader _reader;
 
-    public PdDestinationModelAdapter(CosValue destination)
+    public PdDestinationModelAdapter(CosValue destination, PdfDocumentReader reader)
         : base("PDDestination")
     {
         _destination = destination;
+        _reader = reader;
     }
 
     public bool? GetisStructDestination()
     {
-        if (_destination is not CosArray destination)
+        if (_destination is not CosArray {Values.Count: >= 2} destination)
             return false;
-        return destination.Values.Count >= 2 &&
-               destination.Values[0] is CosIndirectReference;
+
+        var targetValue = destination.Values[0];
+        var target = _reader.ResolveDictionary(targetValue);
+        if (target is null)
+        {
+            if (targetValue is CosIndirectReference)
+                throw new NotSupportedException("The structure destination target could not be resolved.");
+            return false;
+        }
+
+        if (!target.TryGetValue("S", out var structureType))
+        {
+            if (target.TryGetValue("Type", out var typeValue) &&
+                _reader.ResolveReference(typeValue) is CosName {Text: "StructElem"})
+                throw new NotSupportedException("The structure destination target has no structure type.");
+            return false;
+        }
+
+        return _reader.ResolveReference(structureType) is CosName
+            ? true
+            : throw new NotSupportedException("The structure destination target has an invalid structure type.");
     }
 
     public string? Getentries() => _destination switch
@@ -3358,18 +3695,20 @@ internal sealed class PdStructTreeRootModelAdapter : GenericModelObject, IPDStru
 
     public string? GetkidsStandardTypes()
     {
-        var types = GetChildren()
+        var types = GetValidatedChildren()
             .Select(child => child.GetstandardType())
-            .Where(type => type is not null)
-            .Distinct(StringComparer.Ordinal)
             .ToArray();
-        return types.Length == 0 ? null : string.Join("&", types);
+        if (types.Any(type => type is null))
+            throw new NotSupportedException("A structure-tree-root child has an unresolved standard type.");
+        return string.Join("&", types);
     }
 
     public bool? GethasContentItems() =>
-        GetChildren().Any(child => child.GethasContentItems() == true);
+        GetValidatedChildren().Any(child => child.GethasContentItems() == true);
 
-    public string? GetfirstChildStandardTypeNamespaceURL() => null;
+    public string? GetfirstChildStandardTypeNamespaceURL() =>
+        GetValidatedChildren().FirstOrDefault()?.NamespaceUrl;
+
     public string? Getentries() => string.Join("&", _structure.Dictionary.Entries.Keys);
     public string? GetobjectKey() => null;
 
@@ -3395,12 +3734,7 @@ internal sealed class PdStructTreeRootModelAdapter : GenericModelObject, IPDStru
         {
             if (!dictionary.TryGetValue("S", out _))
                 return Array.Empty<PdStructElemModelAdapter>();
-            return
-            [
-                PdStructElemModelAdapter.FromParserValue(dictionary, _reader, _roleMap,
-                    documentLanguage: _documentLanguage, flavour: _flavour) as PdStructElemModelAdapter
-                ?? throw new InvalidOperationException("Structure element adapter creation failed.")
-            ];
+            return [CreateChild(dictionary)];
         }
 
         if (resolved is not CosArray array)
@@ -3410,11 +3744,40 @@ internal sealed class PdStructTreeRootModelAdapter : GenericModelObject, IPDStru
         {
             var child = _reader.ResolveDictionary(item);
             if (child is not null && child.TryGetValue("S", out _))
-                result.Add(PdStructElemModelAdapter.FromParserValue(child, _reader, _roleMap,
-                               documentLanguage: _documentLanguage, flavour: _flavour) as PdStructElemModelAdapter
-                           ?? throw new InvalidOperationException("Structure element adapter creation failed."));
+                result.Add(CreateChild(child));
         }
 
         return result.AsReadOnly();
     }
+
+    private IReadOnlyList<PdStructElemModelAdapter> GetValidatedChildren()
+    {
+        if (!_structure.Dictionary.TryGetValue("K", out var kValue))
+            return Array.Empty<PdStructElemModelAdapter>();
+        var resolved = _reader.ResolveReference(kValue);
+        if (resolved is CosDictionary dictionary)
+        {
+            if (!dictionary.TryGetValue("S", out _))
+                throw new NotSupportedException("A structure-tree-root child has no structure type.");
+            return [CreateChild(dictionary)];
+        }
+
+        if (resolved is not CosArray array)
+            throw new NotSupportedException("The structure-tree-root /K value is malformed or unresolved.");
+        var result = new List<PdStructElemModelAdapter>();
+        foreach (var item in array.Values)
+        {
+            var child = _reader.ResolveDictionary(item);
+            if (child is null || !child.TryGetValue("S", out _))
+                throw new NotSupportedException("A structure-tree-root child is malformed or unresolved.");
+            result.Add(CreateChild(child));
+        }
+
+        return result.AsReadOnly();
+    }
+
+    private PdStructElemModelAdapter CreateChild(CosDictionary dictionary) =>
+        PdStructElemModelAdapter.FromParserValue(dictionary, _reader, _roleMap,
+            documentLanguage: _documentLanguage, flavour: _flavour) as PdStructElemModelAdapter
+        ?? throw new InvalidOperationException("Structure element adapter creation failed.");
 }

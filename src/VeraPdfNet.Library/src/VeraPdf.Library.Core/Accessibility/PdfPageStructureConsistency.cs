@@ -11,9 +11,12 @@ internal static class PdfPageStructureConsistency
     public static bool? HasConsistentParentTreeMcids(PdfPage page, PdfDocument document)
     {
         var resources = page.GetResources(document)?.Dictionary;
-        var markedContentIds = ReadMarkedContentIds(page.GetContents(document), resources, document);
+        var markedContentIds = ReadMarkedContentIds(
+            page.GetContents(document), resources, document, out var hasDuplicateIds);
         if (markedContentIds is null)
             return null;
+        if (hasDuplicateIds)
+            return false;
 
         return HasConsistentParentTreeMcids(
             page.Dictionary,
@@ -23,23 +26,27 @@ internal static class PdfPageStructureConsistency
             document);
     }
 
-    public static bool? HasConsistentParentTreeMcids(CosStream formStream, PdfDocument document)
+    public static bool? HasConsistentParentTreeMcids(
+        CosStream formStream,
+        PdfDocument document,
+        CosDictionary? inheritedResources = null)
     {
         var form = formStream.Dictionary;
-        CosDictionary? resources = null;
-        if (form.TryGetValue("Resources", out var resourcesValue))
-        {
-            resources = document.Reader.ResolveDictionary(resourcesValue);
-            if (resources is null)
-                return null;
-        }
+        var resources = form.TryGetValue("Resources", out var resourcesValue)
+            ? document.Reader.ResolveDictionary(resourcesValue)
+            : inheritedResources;
+        if (form.TryGetValue("Resources", out _) && resources is null)
+            return null;
 
         var markedContentIds = ReadMarkedContentIds(
             [new PdfContentStream(formStream)],
             resources,
-            document);
+            document,
+            out var hasDuplicateIds);
         if (markedContentIds is null)
             return null;
+        if (hasDuplicateIds)
+            return false;
 
         return HasConsistentParentTreeMcids(
             form,
@@ -102,8 +109,10 @@ internal static class PdfPageStructureConsistency
     private static HashSet<long>? ReadMarkedContentIds(
         IEnumerable<PdfContentStream> contentStreams,
         CosDictionary? resources,
-        PdfDocument document)
+        PdfDocument document,
+        out bool hasDuplicateIds)
     {
+        hasDuplicateIds = false;
         var result = new HashSet<long>();
         var operatorCount = 0;
         foreach (var stream in contentStreams)
@@ -148,7 +157,8 @@ internal static class PdfPageStructureConsistency
 
                 if (document.Reader.ResolveReference(mcidValue) is not CosInteger mcid || mcid.Value < 0)
                     return null;
-                result.Add(mcid.Value);
+                if (!result.Add(mcid.Value))
+                    hasDuplicateIds = true;
             }
         }
 

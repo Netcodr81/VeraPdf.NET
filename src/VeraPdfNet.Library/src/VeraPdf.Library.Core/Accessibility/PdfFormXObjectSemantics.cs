@@ -12,15 +12,27 @@ internal static class PdfFormXObjectSemantics
     public static bool? HasUniqueSemanticParent(
         CosDictionary form,
         CosStream formStream,
-        PdfDocument document)
+        PdfDocument document,
+        CosDictionary? inheritedResources = null)
     {
-        var hasMarkedContentId = HasMarkedContentId(form, formStream, document);
+        var hasMarkedContentId = HasMarkedContentId(
+            form,
+            formStream,
+            document,
+            inheritedResources);
         if (hasMarkedContentId is null)
             return null;
         if (hasMarkedContentId == false)
             return true;
 
         var invocationCount = 0;
+        var appearanceResult = CountAnnotationAppearanceReferences(
+            form,
+            document,
+            ref invocationCount);
+        if (appearanceResult is null || appearanceResult == false)
+            return appearanceResult;
+
         var operatorCount = 0;
         var activeForms = new HashSet<CosDictionary>(ReferenceEqualityComparer.Instance);
         foreach (var page in document.Pages)
@@ -45,19 +57,90 @@ internal static class PdfFormXObjectSemantics
         return true;
     }
 
-    private static bool? HasMarkedContentId(CosDictionary form, CosStream stream, PdfDocument document)
+    private static bool? CountAnnotationAppearanceReferences(
+        CosDictionary targetForm,
+        PdfDocument document,
+        ref int invocationCount)
+    {
+        try
+        {
+            var annotationCount = 0;
+            foreach (var page in document.Pages)
+            {
+                if (!page.Dictionary.TryGetValue("Annots", out var annotationsValue))
+                    continue;
+                if (document.Reader.ResolveReference(annotationsValue) is not CosArray annotations)
+                    return null;
+
+                foreach (var annotationValue in annotations.Values)
+                {
+                    if (++annotationCount > MaximumContentOperators ||
+                        document.Reader.ResolveDictionary(annotationValue) is not { } annotation)
+                        return null;
+                    if (!annotation.TryGetValue("AP", out var appearanceValue))
+                        continue;
+                    if (document.Reader.ResolveDictionary(appearanceValue) is not { } appearances)
+                        return null;
+
+                    foreach (var key in new[] {"N", "D", "R"})
+                    {
+                        if (!appearances.TryGetValue(key, out var value))
+                            continue;
+                        var resolved = document.Reader.ResolveReference(value);
+                        if (resolved is CosStream stream)
+                        {
+                            if (!CountIfTargetForm(stream, targetForm, ref invocationCount))
+                                return false;
+                            continue;
+                        }
+
+                        if (resolved is not CosDictionary states)
+                            return null;
+                        foreach (var stateValue in states.Entries.Values)
+                        {
+                            if (document.Reader.ResolveReference(stateValue) is not CosStream stateStream)
+                                return null;
+                            if (!CountIfTargetForm(stateStream, targetForm, ref invocationCount))
+                                return false;
+                        }
+                    }
+                }
+            }
+
+            return true;
+        }
+        catch (Exception exception) when (
+            exception is IOException or ArgumentException or FormatException)
+        {
+            return null;
+        }
+    }
+
+    private static bool CountIfTargetForm(
+        CosStream stream,
+        CosDictionary targetForm,
+        ref int invocationCount)
+    {
+        if (!ReferenceEquals(stream.Dictionary, targetForm))
+            return true;
+        return ++invocationCount <= 1;
+    }
+
+    private static bool? HasMarkedContentId(
+        CosDictionary form,
+        CosStream stream,
+        PdfDocument document,
+        CosDictionary? inheritedResources)
     {
         var operators = TryGetOperators(new PdfContentStream(stream));
         if (operators is null)
             return null;
 
-        CosDictionary? resources = null;
-        if (form.TryGetValue("Resources", out var resourcesValue))
-        {
-            resources = document.Reader.ResolveDictionary(resourcesValue);
-            if (resources is null)
-                return null;
-        }
+        var resources = form.TryGetValue("Resources", out var resourcesValue)
+            ? document.Reader.ResolveDictionary(resourcesValue)
+            : inheritedResources;
+        if (form.TryGetValue("Resources", out _) && resources is null)
+            return null;
 
         var uncertain = false;
         foreach (var contentOperator in operators)
@@ -138,6 +221,7 @@ internal static class PdfFormXObjectSemantics
                     return null;
                 continue;
             }
+
             var xObject = xObjectStream.Dictionary;
             if (ReadName(xObject, "Subtype", document) != "Form")
                 continue;

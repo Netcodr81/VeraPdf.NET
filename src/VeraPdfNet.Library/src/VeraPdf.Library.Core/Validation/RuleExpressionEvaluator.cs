@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using VeraPdf.Model.BaseLayer;
@@ -617,7 +618,16 @@ internal static class RuleExpressionEvaluator
                 candidate.GetParameters().Length == 0);
             if (method is null)
                 return null;
-            return method.Invoke(model, null);
+            try
+            {
+                return method.Invoke(model, null);
+            }
+            catch (System.Reflection.TargetInvocationException exception)
+                when (exception.InnerException is NotSupportedException notSupported)
+            {
+                ExceptionDispatchInfo.Capture(notSupported).Throw();
+                throw;
+            }
         }
 
         private bool ReadWord(out string word)

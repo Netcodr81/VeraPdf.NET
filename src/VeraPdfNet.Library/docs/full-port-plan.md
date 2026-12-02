@@ -152,13 +152,21 @@ Structure-node `/K` content-item facts distinguish integer MCIDs and `/MCR` or
 no `/Type` entry.
 Annotation validation resolves singular `/StructParent` through direct or
 nested ParentTree number trees, applies role mapping, exposes parent `/Alt`,
-checks `/OBJR /Obj` identity and evaluates valid annotation rectangles against
-CropBox; bundled PDF/UA-1 annotation rules consume that evidence. Generated
+scans the structure tree for `/OBJR /Obj` links, requires a unique match owned
+by the ParentTree-selected structure element, and evaluates valid annotation
+rectangles against CropBox; bundled PDF/UA-1 annotation rules consume that
+evidence. Generated
 success/failure and boundary PDFs document ISO 32000 structure semantics and
 the bundled ISO 14289-1:2014 rules as behavior oracles, not independently
 captured veraPDF corpus outcomes. The bundled PDF/UA-1 Form XObject rule checks
 MCID-bearing form invocation counts, including nested `/Do` references and
 named marked-content properties.
+Annotation ParentTree resolution rejects malformed, unsorted or duplicate
+number entries and duplicate `/OBJR` links across structure elements. The
+annotation association scan checks that every resolved `/OBJR /Obj` target is
+present in a page `/Annots` array; malformed or unresolved annotation evidence
+remains Unknown. Page/Form XObject ParentTree consistency rejects repeated
+MCIDs instead of silently collapsing them.
 
 Page content MCIDs are also checked in both directions against the page
 `/StructParents` ParentTree array, including nested number-tree nodes, integer
@@ -168,7 +176,18 @@ official profile rule was introduced. Form XObject MCIDs are also checked in
 both directions against the form `/StructParents` ParentTree array and matching
 `/MCR /Stm` links. This is exposed as a native `PDXForm` fact and has generated
 positive and negative test-profile coverage; no official profile rule was
-introduced. Annotation content-array associations remain unsupported.
+introduced. Annotation `/AP` `/N`, `/D` and `/R` entries now expose resolved
+Form XObjects, including appearance state dictionaries, and their content,
+resources and nested Forms are included in validation contexts. Inherited
+page/Form resources are honored for named properties; appearance references
+also contribute to the PDF/UA-1 unique semantic-parent check. Malformed or
+unresolved appearance evidence yields Unknown. Annotation content-array
+associations remain unsupported. PDF/UA-2, WTPDF 1.0 Accessibility and Reuse
+signature-graphic rules now scan signature widget appearance Forms and nested
+Forms for text-showing, inline/XObject image, painted-path and shading
+operators, associate `/MCID` content with `/MCR /Stm` structure elements, and
+read inherited `/Alt`; malformed appearance or association evidence remains
+Unknown.
 
 ParentTree/MCID consistency beyond page and Form XObject content, broader
 reading-order and linked-structure semantics, complete profile/WCAG rules,
@@ -181,21 +200,96 @@ the native `roleMapToSameNamespaceTag` fact. It detects explicit namespace
 `/RoleMapNS` entries mapping a structure type to a different type in the same
 namespace; the bundled rules have regression cases for offending, identity and
 unrelated mappings. Broader profile-rule coverage remains outstanding.
+General structure-type resolution follows each structure element's namespace
+`/RoleMapNS`, handling direct standard-namespace names and
+`[tag, namespace-reference]` mappings. Parent and child traversals retain the
+namespace context of the element being resolved. PDF 1.7 and PDF 2.0 standard
+namespace URIs are recognized, and namespace mapping cycles are exposed by
+the circular-mapping fact. Built-in clause 8.2.4 tests cover direct,
+cross-namespace, absent and unresolved mappings; generated tests cover
+traversal context and cycle detection.
+Structure grouping classification uses the resolved standard type, honoring
+custom roles mapped through `/RoleMap` or `/RoleMapNS`; unmapped custom roles
+remain unknown. Generated rule tests cover mapped grouping/non-grouping roles,
+namespace mappings and unresolved role evidence.
+PDF/UA-2 and WTPDF 1.0 clause 8.9.2.4.8 now has built-in Ink-annotation
+regressions for missing and present `/Contents` descriptions.
+Clause 8.9.2.4.7 now has built-in PDF/UA-2 and WTPDF RubberStamp tests for the
+`/Name`-or-`/Contents` requirement.
+Screen, 3D and RichMedia annotation `/Contents` requirements also have
+built-in PDF/UA-2 and WTPDF pass/fail cases.
+Clause 8.9.2.4.13 has built-in PDF/UA-2 and WTPDF Widget tests for zero-size
+artifact requirements and non-zero-size controls.
+Clause 8.9.2.4.9 has built-in PDF/UA-2 and WTPDF coverage rejecting Popup
+annotations associated with the structure tree.
+Clauses 8.9.2.4.14 and 8.9.2.4.16 have built-in PDF/UA-2 and WTPDF tests for
+PrinterMark artifact-only and Watermark Annot/artifact semantics.
+Clause 8.9.2.4.10 now has built-in PDF/UA-2 and WTPDF FileAttachment tests
+for absent, required, valid, unresolved and malformed AFRelationship data.
+Clause 8.9.3.3 now has built-in PDF/UA-2 and WTPDF tests for annotation-page
+`/Tabs` values and the no-annotation case.
+Clauses 8.9.2.4.11 and 8.9.2.4.15 have built-in PDF/UA-2 and WTPDF tests
+confirming Sound, Movie and TrapNet annotations are prohibited.
 The `SEMarkedContent.parentStructureElementObjectKey` fact resolves the
 owning indirect structure-element key and leaves direct dictionaries unknown.
 The content-item artifact fact now follows nested `/P` ancestry and remains
 unknown if the parent chain cycles or cannot be resolved.
 
-The PDF/UA-1 table rules 7.2 tests 41-43 now evaluate table grids with row and
-column spans. Generated fixtures cover matching layouts and mismatched row
-widths/column heights. PDF/UA-1 table rules 7.5 tests 1-2 and corresponding
-PDF/UA-2 and WTPDF 1.0 rules resolve `/Headers` strings against top-level `/ID`
+PDF/UA-1 table rules 7.2 tests 15 and 41-43 now evaluate table grids with row
+and column spans and detect intersections across spanned cells. Placement
+uses the first free starting column, then checks the full span and marks both
+cells on overlap. Generated fixtures cover valid/intersecting spans in
+PDF/UA-1, PDF/UA-2 and both WTPDF profiles, plus mismatched row widths and
+column heights. PDF/UA-2 and WTPDF 1.0 clause 8.2.5.26 test 2 also checks
+row-span regularity across the table and independently within `THead`,
+`TBody` and `TFoot`, with row-span occupancy reset at each group boundary.
+Generated cases include regular groups and group irregularities that cancel in
+whole-table totals. PDF/UA-1 clause 7.18.4 test 2 checks Form Role attributes
+or a single direct widget object reference; PDF/UA-2 and WTPDF 1.0 clause
+8.10.1 test 2 count direct widget object references and reject counts above
+one, while unresolved targets remain Unknown. PDF/UA-1 table rules 7.5 tests 1-2 and corresponding PDF/UA-2
+and WTPDF 1.0 rules resolve `/Headers` strings against top-level `/ID`
 strings on `TH` descendants in the containing table. PDF/UA-2 and WTPDF also
 infer row/column associations using `/Scope` and table position; PDF/UA-1 does
-not apply that inference. Generated fixtures cover valid, undefined, missing
-and malformed references and profile-specific inference. Two attributed
+not apply that inference. Generated fixtures cover valid, undefined, missing,
+malformed and ambiguous duplicate header IDs, plus profile-specific inference. Two attributed
 veraPDF-corpus PDF/UA-1 samples agree for clause 7.5 test 1. Complete table
 semantics remain unsupported.
+
+PDF/UA-1 clause 7.4.2 test 1 is now implemented for H1-H6 heading sequences in
+depth-first structure reading order, including role-mapped heading tags. The
+first heading must be H1, deeper transitions cannot skip a level, and malformed
+or repeated structure evidence remains unknown instead of allowing an
+unsupported nullable comparison to become an apparent rule result. Generated
+profile tests cover initial, skipped, nested, role-mapped and unresolved
+structure-reference cases.
+PDF/UA-1 clause 7.9 Note rules also read structure `/ID` values and reject
+duplicates across nested, role-mapped Note elements; missing IDs fail the
+presence rule, while invalid values or malformed tree evidence remain unknown.
+Built-in PDF/UA-1 clause 7.2 tests 17-20 additionally exercise list parent
+relationships and child constraints with valid role-mapped nested lists and
+negative fixtures for disallowed children. Empty `/K` sequences now match the
+profile's explicit empty-child case; unresolved or malformed child references
+remain Unknown.
+PDF/UA-2 and WTPDF 1.0 clause 8.2.5.2 tests 1-2 now verify the single Document
+root child and its PDF 2.0 namespace; repeated child types remain distinct and
+unresolved root children yield Unknown.
+PDF/UA-2 and WTPDF 1.0 invisible-annotation rules now consume a native
+`isArtifact` fact that walks the ParentTree parent and `/P` ancestors,
+including direct, indirect and role-mapped Artifact containers; malformed
+ancestry is Unknown. Built-in tests cover regular and artifact annotations in
+both profiles. Clause 8.9.4.2 test 1 also has matching, mismatching and absent
+`/Contents` or `/Alt` cases in both profiles.
+PDF/UA-2 and WTPDF 1.0 clause 8.9.2.3 test 2 covers markup annotation `/RC`
+and `/Contents` equality, mismatch and missing-entry cases.
+Clause 8.9.2.2 test 2 covers NoView annotations that are regular, artifacts,
+or have ToggleNoView set.
+PDF/UA-2 and WTPDF 1.0 clause 8.8 tests 1-2 distinguish structure destinations
+from page destinations, honor GoTo-action `/SD` precedence, and retain Unknown
+for unresolved structure targets.
+Clause 8.2.5.20 test 2 detects Link annotations associated with the same
+structure element but targeting different indirect objects; matching targets
+pass, while unresolved target evidence remains Unknown.
 
 The corpus cases are `7.5-t01-pass-a.pdf` and `7.5-t01-fail-a.pdf` from
 `veraPDF-corpus` revision `377728596647e40edf16003d68d620773ce96ec5` under

@@ -262,13 +262,10 @@ public static class VeraPdfValidator
                     PdAnnotModelAdapter.CreateForParserValue(annotation, document))
                 .SelectMany(link => link.GetLinkedObjects("Dest"))
                 .ToList(),
-            "PDContentStream" => document.Pages
-                .SelectMany(page => page.GetContents(document))
-                .Select(stream => (IModelObject) new PdContentStreamModelAdapter(stream))
+            "PDContentStream" => CreateContentStreamContexts(document)
+                .Cast<IModelObject>()
                 .ToList(),
-            "PDInlineImage" => document.Pages
-                .SelectMany(page => page.GetContents(document))
-                .Select(stream => new PdContentStreamModelAdapter(stream))
+            "PDInlineImage" => CreateContentStreamContexts(document)
                 .SelectMany(stream => stream.GetLinkedObjects("inlineImages"))
                 .ToList(),
             "PDResources" => document.Pages
@@ -296,6 +293,7 @@ public static class VeraPdfValidator
             "Op_q_gsave" or "Op_Undefined" =>
                 CreateOperatorContexts(objectName, document),
             "PDXForm" => CreateFormXObjectContexts(document),
+            "SEGraphicContentItem" => PdfSignatureAppearanceGraphicContexts.CreateContexts(document).ToList(),
             "PDXObject" or "PDXImage" =>
                 document.Pages
                     .Select(page => page.GetResources(document))
@@ -500,35 +498,81 @@ public static class VeraPdfValidator
     {
         var result = new List<IModelObject>();
         var pendingResources = new Queue<CosDictionary>();
+        var pendingForms = new Queue<(CosStream Stream, CosDictionary? InheritedResources)>();
         foreach (var page in document.Pages)
             if (page.GetResources(document) is { } resources)
                 pendingResources.Enqueue(resources.Dictionary);
 
+        foreach (var page in document.Pages)
+        foreach (var annotation in page.GetAnnotations(document))
+        foreach (var appearance in PdAnnotModelAdapter
+                     .CreateForParserValue(annotation, document)
+                     .GetLinkedObjects("appearance")
+                     .OfType<PdXFormModelAdapter>())
+            if (appearance.Stream is { } stream)
+                pendingForms.Enqueue((stream, appearance.InheritedResources));
+            else if (appearance.IsUnresolvedAppearance)
+                result.Add(appearance);
+
         var visitedResources = new HashSet<CosDictionary>(ReferenceEqualityComparer.Instance);
         var visitedForms = new HashSet<CosDictionary>(ReferenceEqualityComparer.Instance);
-        while (pendingResources.TryDequeue(out var resources) && visitedResources.Add(resources))
+        while (pendingResources.Count > 0 || pendingForms.Count > 0)
         {
+            while (pendingForms.TryDequeue(out var pendingForm))
+            {
+                var form = pendingForm.Stream.Dictionary;
+                if (!form.TryGetValue("Subtype", out var subtypeValue) ||
+                    document.Reader.ResolveReference(subtypeValue) is not CosName {Text: "Form"} ||
+                    !visitedForms.Add(form))
+                    continue;
+
+                result.Add(new PdXFormModelAdapter(
+                    form,
+                    pendingForm.Stream,
+                    document,
+                    pendingForm.InheritedResources));
+                var formResources = form.TryGetValue("Resources", out var formResourcesValue)
+                    ? document.Reader.ResolveDictionary(formResourcesValue)
+                    : pendingForm.InheritedResources;
+                if (formResources is not null)
+                    pendingResources.Enqueue(formResources);
+            }
+
+            if (!pendingResources.TryDequeue(out var resources) || !visitedResources.Add(resources))
+                continue;
             if (!resources.TryGetValue("XObject", out var xObjectResourcesValue) ||
                 document.Reader.ResolveDictionary(xObjectResourcesValue) is not { } xObjectResources)
                 continue;
 
             foreach (var xObjectValue in xObjectResources.Entries.Values)
-            {
-                if (document.Reader.ResolveReference(xObjectValue) is not CosStream stream ||
-                    !stream.Dictionary.TryGetValue("Subtype", out var subtypeValue) ||
-                    document.Reader.ResolveReference(subtypeValue) is not CosName {Text: "Form"})
-                    continue;
-
-                var form = stream.Dictionary;
-                if (visitedForms.Add(form))
-                    result.Add(new PdXFormModelAdapter(form, stream, document));
-
-                if (form.TryGetValue("Resources", out var formResourcesValue) &&
-                    document.Reader.ResolveDictionary(formResourcesValue) is { } formResources)
-                    pendingResources.Enqueue(formResources);
-            }
+                if (document.Reader.ResolveReference(xObjectValue) is CosStream stream)
+                    pendingForms.Enqueue((stream, resources));
         }
 
+        return result;
+    }
+
+    private static List<PdContentStreamModelAdapter> CreateContentStreamContexts(PdfDocument document)
+    {
+        var result = new List<PdContentStreamModelAdapter>();
+        foreach (var page in document.Pages)
+        {
+            var resources = page.GetResources(document)?.Dictionary;
+            var namedPropertyResources = resources is not null &&
+                                         resources.TryGetValue("Properties", out var propertiesValue)
+                ? document.Reader.ResolveDictionary(propertiesValue)
+                : null;
+            result.AddRange(page.GetContents(document).Select(stream =>
+                new PdContentStreamModelAdapter(
+                    stream,
+                    namedPropertyResources,
+                    document.Reader,
+                    document,
+                    resources)));
+        }
+
+        foreach (var form in CreateFormXObjectContexts(document).OfType<PdXFormModelAdapter>())
+            result.AddRange(form.GetLinkedObjects("contentStream").OfType<PdContentStreamModelAdapter>());
         return result;
     }
 
@@ -556,19 +600,15 @@ public static class VeraPdfValidator
     private static List<IModelObject> CreateOperatorContexts(string objectName, PdfDocument document)
     {
         var result = new List<IModelObject>();
-        foreach (var page in document.Pages)
+        foreach (var content in CreateContentStreamContexts(document))
         {
-            foreach (var stream in page.GetContents(document))
+            foreach (var operatorObject in content.GetLinkedObjects("operators"))
             {
-                var content = new PdContentStreamModelAdapter(stream);
-                foreach (var operatorObject in content.GetLinkedObjects("operators"))
-                {
-                    var name = operatorObject.GetObjectType();
-                    if (objectName == "Op_q_gsave" && name == "Op_q_gsave")
-                        result.Add(operatorObject);
-                    if (objectName == "Op_Undefined")
-                        result.Add(operatorObject);
-                }
+                var name = operatorObject.GetObjectType();
+                if (objectName == "Op_q_gsave" && name == "Op_q_gsave")
+                    result.Add(operatorObject);
+                if (objectName == "Op_Undefined")
+                    result.Add(operatorObject);
             }
         }
 
@@ -638,15 +678,9 @@ public static class VeraPdfValidator
     private static List<IModelObject> CreateGlyphContexts(PdfDocument document)
     {
         var result = new List<IModelObject>();
-        foreach (var page in document.Pages)
-        {
-            foreach (var stream in page.GetContents(document))
-            {
-                var adapter = new PdContentStreamModelAdapter(stream);
-                foreach (var operatorObject in adapter.GetLinkedObjects("operators"))
-                    result.AddRange(operatorObject.GetLinkedObjects("usedGlyphs"));
-            }
-        }
+        foreach (var content in CreateContentStreamContexts(document))
+        foreach (var operatorObject in content.GetLinkedObjects("operators"))
+            result.AddRange(operatorObject.GetLinkedObjects("usedGlyphs"));
 
         return result;
     }
@@ -1015,13 +1049,17 @@ public static class VeraPdfValidator
         if (objectName == "SEMarkedContent")
             return result.Where(item => item is PdStructElemModelAdapter elem &&
                                         elem.GethasContentItems() == true).ToList();
+        if (structureType == "Hn")
+            return result.Where(item => item is IPDStructElem elem &&
+                                        elem.GetstandardType() is "H1" or "H2" or "H3" or "H4" or "H5" or "H6")
+                .ToList();
         if (structureType is null)
             return objectName is "SETableCell" or "SETD" or "SETH"
                 ? result.Where(item => item is IPDStructElem elem &&
-                                       elem.GetvalueS() is "TD" or "TH").ToList()
+                                       elem.GetstandardType() is "TD" or "TH").ToList()
                 : result;
         return result.Where(item => item is IPDStructElem elem &&
-                                    elem.GetvalueS() == structureType).ToList();
+                                    elem.GetstandardType() == structureType).ToList();
     }
 
     private static void AddDescendants(IModelObject node, List<IModelObject> result,

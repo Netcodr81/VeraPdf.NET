@@ -200,9 +200,13 @@ structure and annotation validation paths and adds a bounded WCAG contrast API:
   luminance and contrast ratios, applies WCAG 2.1 text thresholds (4.5:1 normal,
   3:1 large), and rejects non-finite/out-of-range components.
 - Annotation `/StructParent` resolves through direct or nested ParentTree
-  number trees. The native annotation adapter exposes parent role-map type,
-  object key and `/Alt`, confirms the annotation's `/OBJR /Obj` identity, and
-  classifies valid annotation rectangles against the page CropBox. Bundled
+  number trees. Resolution rejects malformed, unsorted or duplicate number
+  entries rather than accepting a first matching key. The native annotation
+  adapter exposes parent role-map type, object key and `/Alt`, scans the
+  structure tree for `/OBJR /Obj` references, requires one match owned by the
+  ParentTree-selected element, and classifies valid annotation rectangles
+  against the page CropBox. Duplicate matching `/OBJR` entries anywhere in
+  the tree fail the association check. Bundled
   PDF/UA-1 annotation rules consume the matching-OBJR fact; a missing `/F`
   annotation flag uses its PDF default value of zero.
 - The bundled PDF/UA-1 Form XObject rule detects MCIDs in direct or named
@@ -213,25 +217,106 @@ structure and annotation validation paths and adds a bounded WCAG contrast API:
 - `PDPage` exposes a bidirectional page-content MCID/ParentTree consistency
   fact. It checks `/StructParents` against the ParentTree array, direct integer
   and `/MCR` structure kids, reverse array entries, nested number-tree nodes and
-  explicit `/Pg` links. A generated test profile exercises the fact; no official
-  profile rule was added.
+  explicit `/Pg` links. Repeated MCIDs fail the consistency check instead of
+  being collapsed into a set. A generated test profile exercises the fact; no
+  official profile rule was added.
 - `PDXForm` exposes a bidirectional form-content MCID/ParentTree consistency
   fact. It checks the form `/StructParents` array and requires matching
-  structure `/MCR /Stm` links. Generated test-profile cases cover matching and
-  mismatched MCIDs, ParentTree keys and absent mappings; no official profile
-  rule was added.
+  structure `/MCR /Stm` links. Repeated MCIDs fail this check. Generated
+  test-profile cases cover matching and mismatched MCIDs, ParentTree keys and
+  absent mappings; no official profile rule was added.
 - The PDF/UA-2 and WTPDF 1.0 accessibility rule for clause 8.2.4 test 3 now
   detects explicit namespace `/RoleMapNS` mappings to a different tag in that
   namespace. Built-in profile tests cover illegal remapping, identity mapping
   and a mapping for another tag.
-- PDF/UA-1 table rules 7.2 tests 41-43 now inspect table row/column grids with
-  `RowSpan` and `ColSpan`, including row-width and column-height mismatches.
+- General standard-type resolution follows the namespace on each structure
+  element, including direct `/RoleMapNS` mappings to the standard structure
+  namespace and `[tag, namespace-reference]` mappings across namespaces.
+  Parent/child traversal preserves each element's namespace context; PDF 1.7
+  and PDF 2.0 namespace types resolve to standard roles, and namespace cycles
+  are exposed by the circular-mapping fact. Built-in clause 8.2.4 tests cover
+  direct, cross-namespace, absent and unresolved mappings, with generated
+  traversal-context and cycle tests.
+- PDF/UA-2 and WTPDF 1.0 clause 8.2.5.2 tests 1-2 now validate that the
+  structure-tree root has exactly one Document child and that it uses the PDF
+  2.0 namespace. Child order/multiplicity is preserved; unresolved children
+  remain Unknown.
+- PDF/UA-2 and WTPDF 1.0 annotation `isArtifact` now checks the ParentTree-
+  selected element and its `/P` ancestry, including direct, indirect and
+  role-mapped `/Artifact` ancestors. Malformed or cyclic ancestry remains
+  Unknown; built-in tests cover both invisible-annotation rules' regular,
+  direct-artifact and indirect-artifact outcomes. Built-in clause 8.9.4.2
+  tests for both profiles verify matching/mismatching annotation `/Contents`
+  and enclosing `/Alt`, plus cases where either entry is absent.
+- PDF/UA-2 and WTPDF 1.0 clause 8.9.2.3 test 2 now has built-in profile cases
+  for markup annotation `/RC` versus `/Contents`: equal values pass, unequal
+  values fail, and a missing value on either side passes.
+- PDF/UA-2 and WTPDF 1.0 clause 8.9.2.2 test 2 now covers NoView and
+  ToggleNoView flags: a NoView annotation fails unless it is an artifact or
+  ToggleNoView is set.
+- PDF/UA-2 and WTPDF 1.0 clause 8.9.2.4.8 now has built-in Ink annotation
+  regression cases: missing `/Contents` fails and supplied author-intent text
+  passes.
+- Clause 8.9.2.4.7 now has built-in PDF/UA-2 and WTPDF RubberStamp cases:
+  missing both `/Name` and `/Contents` fails; either entry satisfies the rule.
+- Screen, 3D and RichMedia annotation rules now have built-in PDF/UA-2 and
+  WTPDF pass/fail cases for required `/Contents` descriptions.
+- Clause 8.9.2.4.13 now has built-in PDF/UA-2 and WTPDF Widget tests for
+  zero-size artifact status and non-zero-size controls.
+- Clause 8.9.2.4.9 now has built-in PDF/UA-2 and WTPDF cases that reject a
+  Popup annotation associated with the structure tree.
+- Clauses 8.9.2.4.14 and 8.9.2.4.16 now have built-in PDF/UA-2 and WTPDF
+  coverage for PrinterMark artifact-only and Watermark Annot/artifact rules.
+- Clause 8.9.2.4.10 now validates FileAttachment `/FS` and `/AFRelationship`;
+  unresolved file specifications and malformed relationship values yield
+  Unknown rather than a false failure.
+- Clause 8.9.3.3 now validates annotation-page `/Tabs` values against A/W/S
+  for PDF/UA-2 and WTPDF, while pages without annotations pass.
+- Clauses 8.9.2.4.11 and 8.9.2.4.15 now have PDF/UA-2 and WTPDF built-in
+  cases rejecting Sound, Movie and TrapNet annotations.
+- Structure grouping classification now resolves `/S` through the element's
+  standard type, including classic `/RoleMap` and namespace `/RoleMapNS`
+  mappings. Unmapped custom types remain Unknown instead of being treated as
+  non-grouping; generated rule cases cover grouping, non-grouping, and
+  namespaced mappings.
+- PDF/UA-2 and WTPDF 1.0 clause 8.8 destination rules now distinguish an
+  explicit structure-element destination from a page destination. GoTo actions
+  honor `/SD` over `/D`; unresolved structure targets produce Unknown.
+- PDF/UA-2 and WTPDF 1.0 clause 8.2.5.20 test 2 now detects Link annotations
+  associated with the same structure element but targeting different indirect
+  objects; matching destinations pass and unresolved target evidence is Unknown.
+- The bundled PDF/UA-1 clause 7.4.2 test 1 now checks numbered heading sequence
+  semantics in depth-first `/K` reading order: the first heading must be H1 and
+  deeper transitions cannot skip a level. The H1-H6 filter honors `/RoleMap`;
+  malformed, cyclic/repeated or unreachable structure evidence remains Unknown,
+  including unresolved structure references surfaced through the model getter.
+- PDF/UA-1 clause 7.9 Note rules now expose `/ID` and detect duplicate IDs
+  across nested structure elements in reading order. Role-mapped Note tags are
+  included; invalid IDs or unreliable structure traversal produce Unknown.
+- Built-in PDF/UA-1 clause 7.2 tests 17-20 now cover list-item/list-body parent
+  relationships and valid/invalid `L` and `LI` children, including a nested
+  list whose roles map to standard structure types. Empty `/K` is treated as an
+  empty child sequence, while unresolved or malformed references remain Unknown.
+- PDF/UA-1 test 15 and the corresponding PDF/UA-2/WTPDF table test now inspect
+  cell intersections; tests cover PDF/UA-1, PDF/UA-2 and both WTPDF profiles.
+  Intersection checks preserve the first free starting column, check the full
+  span, and flag both cells on overlap. PDF/UA-1 table rules 7.2 tests 41-43
+  inspect row/column grids with `RowSpan` and `ColSpan`, including row-width and
+  column-height mismatches. PDF/UA-2 and WTPDF 1.0 clause 8.2.5.26 test 2 also
+  checks equal column row-span totals across `THead`, `TBody` and `TFoot`
+  groups, resetting row-span occupancy at each group boundary. Regressions
+  cover valid grouped spans and group-level irregularities that cancel in the
+  whole-table totals.
+  PDF/UA-1 clause 7.18.4 test 2 checks that a `Form` structure element has a
+  Role attribute or exactly one direct widget object reference. PDF/UA-2 and
+  WTPDF 1.0 clause 8.10.1 test 2 count direct widget object references and
+  reject more than one; unresolved object targets remain Unknown.
   PDF/UA-1 table rules 7.5 tests 1-2 and corresponding PDF/UA-2 and WTPDF 1.0
   rules resolve `/Headers` strings against top-level `/ID` strings on `TH`
   descendants in the containing table. PDF/UA-2/WTPDF infer row/column
   associations using `/Scope` and table position; PDF/UA-1 does not. Generated
-  structures exercise valid, undefined, missing and malformed references and
-  profile-specific inference. The attributed veraPDF-corpus
+  structures exercise valid, undefined, missing, malformed and ambiguous
+  duplicate header IDs, plus profile-specific inference. The attributed veraPDF-corpus
   `7.5-t01-pass-a.pdf`/`7.5-t01-fail-a.pdf` cases agree on PDF/UA-1 clause 7.5
   test 1 outcomes.
 - Generated tests cover reading order, a cyclic tree, nested and catalog
@@ -239,10 +324,21 @@ structure and annotation validation paths and adds a bounded WCAG contrast API:
   and nested ParentTree mappings, unmatched/mismatched associations, built-in
   PDF/UA-1 Annot/Widget/Link rule pass/fail behavior, structure-node content
   item classification and owning object keys, CropBox edge cases, explicit namespace role-map
-  outcomes in PDF/UA-2 and WTPDF rules, PDF/UA-1 table span-rule outcomes,
-  Form XObject invocation counts
-  including nested forms and named property-list MCIDs, and page/form-level
-  ParentTree/MCID forward and reverse mappings.
+  outcomes in PDF/UA-2 and WTPDF rules, PDF/UA-1 table span/intersection-rule
+  outcomes, PDF/UA-2/WTPDF row-group regularity, PDF/UA-1 Form role/widget
+  relationships, and PDF/UA-2/WTPDF widget-count boundaries and unresolved
+  references, plus ambiguous duplicate header IDs,
+  PDF/UA-1 initial/skipped/nested/role-mapped heading sequences,
+  PDF/UA-1 missing/duplicate/nested/role-mapped Note IDs,
+  Form XObject invocation counts including nested forms and named property-list
+  MCIDs, annotation appearance Form links for direct and state-dictionary
+  `/N`/`/D`/`/R` entries, repeated appearance references, inherited resource
+  resolution, ParentTree/MCID consistency and unresolved appearance evidence,
+  page/form-level
+  ParentTree/MCID forward and reverse mappings, duplicate MCIDs, malformed,
+  unsorted and duplicate annotation ParentTree keys, orphaned `/OBJR` targets
+  absent from page `/Annots`, and malformed page-annotation entries yielding
+  Unknown.
 - Annotation PDF fixtures are generated from small synthetic COS object graphs.
   Their structure and ParentTree/OBJR expectations follow ISO 32000; PDF/UA-1
   rule expectations follow the bundled ISO 14289-1:2014 clause 7.18.1 rule.
@@ -252,10 +348,21 @@ structure and annotation validation paths and adds a bounded WCAG contrast API:
   test 1, not broad reference-corpus agreement or full profile conformance.
   The contrast API only evaluates caller-supplied sRGB colors and does not
   render PDF paint state.
+- PDF/UA-2 and both WTPDF 1.0 profiles now evaluate signature graphic
+  appearance content from inherited `/FT /Sig` widget fields. The scanner
+  recognizes text-showing, inline/XObject image, painted-path and shading
+  operators across nested Forms, associates `/MCR /Stm` and `/MCID` entries
+  with their structure element, and reads inherited `/Alt`. Non-signature
+  widgets pass without a signature-graphic assertion; unresolved appearance
+  or association evidence yields Unknown. Tests cover missing `/Alt`, nested
+  Forms, text, line art and unresolved appearances.
 
-Remaining Phase 9 work: full ParentTree/MCID consistency and reverse links
-beyond page and Form XObject content, including annotation content
-associations; wider table semantics; broader linked-structure and reading-order
+  The current rough estimate is **about 57% of Phase 9 remaining**, with low
+  confidence, based on the uncompleted profile-wide rule coverage and broad
+  independent corpus gate.
+
+Remaining Phase 9 work: broader ParentTree/MCID consistency; wider table
+semantics; broader linked-structure and reading-order
 semantics; complete PDF/UA-1/PDF/UA-2/WTPDF/WCAG rule support; rendered
 contrast evidence; and broad independent reference-corpus fixtures across the
 declared rule scope. PDF/UA-1, PDF/UA-2 and WTPDF/WCAG scopes remain separate;
